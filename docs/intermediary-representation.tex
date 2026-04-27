@@ -1,0 +1,183 @@
+\section{Structured Argumentation as Intermediary Representation} \label{sec:intermediary-representation}
+
+The design requirements in Section~\ref{sec:design-requirements} call for a shared representation that is inspectable, traceable, and editable as analysis develops.
+The representation must preserve links to evidence, support comparison between claims, expose assumptions and rebuttals, and allow humans and the LLM to operate over the same reasoning structure.
+We therefore use structured argumentation as an intermediary representation between a document corpus, humans, and the LLM.
+
+We define the representation in two parts.
+First, a typed argument graph specifies the objects of reasoning and the admissible edges between them.
+Second, a closed operation vocabulary specifies how the graph can be changed.
+A session is therefore a sequence of operations over a persistent argument artifact.
+This turns the design requirements into properties of the representation rather than goals left to the interface implementation.
+
+\subsection{The Toulmin Model of Argumentation}
+
+We instantiate the representation with the Toulmin model of argumentation \cite{toulmin2003uses}.
+Rather than asking whether an argument fits a fixed logical form, the model identifies the functional roles through which a claim is supported, qualified, and challenged.
+This makes it useful for practical reasoning in domains where evidence is incomplete, assumptions matter, and conclusions are rarely absolute.
+
+The model decomposes an argument into six roles.
+A \emph{claim} is the assertion at stake.
+\emph{Grounds} are the evidence offered for the claim.
+A \emph{warrant} explains why the grounds support the claim.
+\emph{Backing} supports the authority of the warrant.
+A \emph{qualifier} states the strength or scope of the claim.
+A \emph{rebuttal} states a condition under which the claim may not hold.
+For example, consider the claim that a city should add protected bike lanes.
+The grounds may be that streets with protected bike lanes have fewer cyclist injuries.
+The warrant is that safer infrastructure reduces crash risk for cyclists.
+Backing may come from transportation safety studies and design guidelines.
+A qualifier may restrict the claim to busy urban corridors.
+A rebuttal may state that the recommendation does not apply where lane removal would seriously disrupt emergency access.
+
+Three properties make Toulmin suitable as an intermediary representation.
+First, the roles are functional rather than domain specific.
+The same vocabulary can describe an intelligence assessment, a clinical recommendation, or a policy memo.
+Second, the roles correspond to recurring objects in evidence-based reasoning: claims, evidence, assumptions, qualifications, and counterarguments.
+These objects also appear in the domain practices used to derive our design requirements in Section~\ref{sec:design-requirements}.
+Third, the model makes the inferential link between evidence and claim explicit.
+This matters because such links are often implicit in natural-language arguments and difficult to reconstruct automatically \cite{habernal2018argument}.
+
+We use Toulmin as a design vocabulary, not as a claim that every argument has a single correct decomposition.
+Component boundaries can be ambiguous.
+For example, a statement may function as grounds in one argument and as backing in another.
+The purpose of the representation is therefore not to produce a final annotation of the corpus.
+It is to provide a shared structure through which humans and the LLM can inspect, revise, and extend arguments.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figs/ir_overview.pdf}
+  \caption{\textbf{The Toulmin model as an intermediary representation connecting human reasoning, AI reasoning, and document corpus}. The shared structure enables each party to inspect, construct, and revise arguments bidirectionally.}
+  \label{fig:ir_overview}
+  % \vspace{-2em}
+\end{figure*}
+
+
+\subsection{The Argument Graph}
+
+An argument state is represented as a typed graph with two layers.
+The \emph{corpus graph} contains argument nodes and edges extracted from the document corpus.
+It is immutable during analysis and serves as the source-grounded material for inquiry.
+The \emph{inquiry graph} contains the state of a single investigation.
+Its nodes either reference corpus nodes or are authored during analysis, and its edges record the argument structure being constructed, revised, or assessed.
+The split matters for three reasons: analyses can be repeated and compared because the corpus never moves under them, several inquiries can diverge over one corpus, and extraction errors are handled by judgment rather than by mutation, so the record of what the extractor produced is never destroyed (\textbf{R4}, \textbf{R5}).
+
+Nodes take one of seven kinds:
+claim ($C$), grounds ($G$), warrant ($W$), backing ($B$), qualifier ($Q$), rebuttal ($R$), and theme ($\Theta$).
+The first six correspond to Toulmin-specific nodes.
+A theme is a named group of nodes that records an analyst's organization of related information.
+Each node stores its text, type, origin, provenance, and assessment state.
+The origin records whether the component was extracted from the corpus or added later.
+The provenance records the source or graph context from which the component was derived.
+The assessment state records judgments such as confirmed, questioned, or rejected.
+
+Edges specify how these components participate in an argument.
+Table~\ref{tab:edge-vocabulary} gives the edge vocabulary.
+The structural edge types operationalize dependencies implied by Toulmin's roles.
+The remaining edge types support corpus organization, analyst grouping, and claim comparison within the layered graph.
+They are not intended as a general ontology of argumentative relations.
+The table should not be read as saying that a claim is justified by a single edge.
+Instead, a supported claim is represented by an argument structure in which grounds provide evidence, a warrant licenses the inference from grounds to claim, backing supports the warrant, qualifiers constrain the claim, and rebuttals identify conditions under which the claim may fail.
+
+\begin{table*}[t]
+    \centering
+    \small
+    \begin{tabular}{llll}
+    \toprule
+    \textbf{Edge kind} & \textbf{Layer} & \textbf{Typing} & \textbf{Reading} \\
+    \midrule
+    \multicolumn{4}{@{}l}{\emph{Structural} - within one argument} \\
+    \texttt{grounds\_for} & Both & $G \rightarrow C$ & evidence offered for a claim \\
+    \texttt{warrants} & Both & $W \rightarrow C$ & warrant for the grounds-claim step \\
+    \texttt{backs} & Both & $B \rightarrow W$ & support for the warrant \\
+    \texttt{qualifies} & Both & $Q \rightarrow C$ & scope or strength of the claim \\
+    \texttt{rebuts} & Both & $R \rightarrow C \mid G \mid W$ & challenge to a claim, evidence, or inference \\
+    \addlinespace
+
+    \multicolumn{4}{@{}l}{\emph{Relational} - across arguments} \\
+    \texttt{corroborates} & Both & admissible pairs & nodes that agree or mutually reinforce \\
+    \texttt{replicates} & Corpus & $C \rightarrow C$ & claims that report the same finding \\
+    \texttt{refines} & Corpus & $C \rightarrow C$ & claim that narrows or extends another \\
+    \texttt{contends} & Corpus & $C \rightarrow C$ & claims in tension \\
+    \texttt{similar} & Corpus & $C \rightarrow C,\; W \rightarrow W$ & shared semantic or inferential pattern \\
+    \texttt{draws\_on} & Both & admissible pairs & one component relies on another \\
+    \texttt{undermines} & Both & admissible pairs & one component weakens another \\
+    \addlinespace
+
+    \multicolumn{4}{@{}l}{\emph{Thematic} - analyst-defined grouping} \\
+    \texttt{member\_of} & Inquiry & $v \rightarrow \Theta$ & theme membership \\
+    \texttt{grounds\_for} & Inquiry & $\Theta \rightarrow C$ & grouped grounds for a claim \\
+    \addlinespace
+    
+    \multicolumn{4}{@{}l}{\emph{Stance} - computed claim-comparison records} \\
+    \texttt{supports} & Inquiry & $v \rightarrow C$ & item counts in favor of the claim \\
+    \texttt{attacks} & Inquiry & $v \rightarrow C$ & item counts against the claim \\
+    \bottomrule
+    \end{tabular}
+    \caption{\textbf{Edge vocabulary for the layered argument graph.}
+    The layer column specifies whether an edge kind appears in the corpus graph, the inquiry graph, or both.
+    Structural edges operationalize Toulmin's argument roles.
+    Relational and thematic edges support corpus organization and analyst interpretation.
+    Stance edges are computed during claim comparison and may be overridden or set aside during inquiry.
+    The type graph fixes the complete set of admissible endpoint pairs.}
+    \label{tab:edge-vocabulary}
+\end{table*}
+
+
+\subsection{State Changes in the Inquiry Graph}
+
+The inquiry graph changes through a closed vocabulary of operations.
+Each operation has an actor, a precondition, and an effect.
+The actor specifies who may initiate the operation.
+The precondition specifies when the operation is valid.
+The effect specifies how the inquiry graph changes.
+Operations whose preconditions are not satisfied leave the graph unchanged.
+
+We include actors in the formalism because \toolname is a mixed-initiative system.
+The representation is shared by the human and the LLM, but they do not have the same authority over it.
+Humans can directly edit the inquiry graph.
+The LLM can record generated results, including candidate graph edits.
+A candidate edit does not change the inquiry graph until accepted by a human through \texttt{PROMOTE}.
+This preserves human control over the reasoning state while still allowing the LLM to help construct and revise arguments.
+Section~\ref{sec:system} describes how these abstract operations are exposed through the interface.
+
+\begin{table*}[t]
+    \centering
+    \begin{tabular}{llll}
+    \toprule
+    \textbf{Operation} & \textbf{Actor} & \textbf{Precondition} & \textbf{Effect} \\
+    \midrule
+    \texttt{MATERIALIZE(x)} & Human & $x$ is a corpus node & Add reference node to inquiry graph \\
+    \texttt{AUTHOR(k,text)} & Human & $k$ is a valid node type & Add authored node of type $k$ \\
+    \texttt{LINK(u,v,r)} & Human & $r$ is admissible for $u$ and $v$ & Add edge of type $r$ from $u$ to $v$ \\
+    \texttt{RELABEL(e,r)} & Human & $e$ is editable, $r$ is admissible & Change edge $e$ to type $r$ \\
+    \texttt{DELETE(x)} & Human & $x$ is editable & Remove node or edge $x$ \\
+    \texttt{GROUP(S,label)} & Human & $S$ is a set of nodes, $|S| \geq 2$ & Add grouping over selected nodes \\
+    \texttt{INTERPRET($\theta$,text)} & Human & $\theta$ is a theme & Add interpretation text to theme $\theta$ \\
+    \texttt{DISSOLVE($\theta$)} & Human & $\theta$ is a theme & Remove theme grouping \\
+    \texttt{ASSESS(x,j)} & Human & $x$ is a node, $j$ is an assessment label & Attach assessment $j$ to node $x$ \\
+    \texttt{OVERRIDE(s,a)} & Human & $s$ is a stance item & Override model-assigned stance \\
+    \texttt{SET\_ASIDE(s)} & Human & $s$ is a stance item & Temporarily neutralize stance item \\
+    \texttt{RECORD(y)} & LLM & $y$ is a valid generated result & Record generated result \\
+    \texttt{PROMOTE($\delta$)} & Human & $\delta$ is an accepted candidate edit & Apply candidate edit to inquiry graph \\
+    \bottomrule
+    \end{tabular}
+    \caption{\textbf{Core operations over the inquiry graph.}
+    Human operations directly transform the inquiry graph or its assessment state.
+    LLM operations record generated results.
+    Candidate graph edits are stored as generated results and enter the inquiry graph only through \texttt{PROMOTE}.}
+    \label{tab:argument-operations}
+\end{table*}
+
+Table~\ref{tab:argument-operations} lists the core operation vocabulary.
+Most operations are initiated by a human and directly edit the inquiry graph.
+\texttt{RECORD} is the only LLM-initiated operation: it stores generated results, including candidate graph edits and comparison outputs.
+A candidate graph edit becomes part of the inquiry graph only through \texttt{PROMOTE}.
+This makes the distinction between model generation and human commitment explicit.
+
+Derived judgments are computed from the current inquiry graph.
+A claim's support is a tally of the stance edges that bear on it---the number of components judged to support it against the number judged to attack it---so the verdict is always traceable to the individual evidence behind it rather than to a synthesized score.
+When a human overrides a stance or sets an item aside, the tally is recomputed from the updated graph state, with no call to the model.
+
+The formalism defines what a valid argument state is and how it can change.
+Section~\ref{sec:system} describes how \toolname operationalizes this representation: first by using an LLM to extract an initial corpus graph, and then by providing an interface through which humans and the LLM inspect, revise, and extend an inquiry graph.

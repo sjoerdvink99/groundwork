@@ -1,0 +1,48 @@
+# Corpora to extract in one unattended batch.
+#
+#   make pipeline-batch MANIFEST=corpora.toml
+#
+# Each [[corpus]] becomes one corpus in the database and one process, so a
+# failure in one does not stop the rest. Copy this file to corpora.toml and edit.
+#
+# Required: directory, name
+# Optional: use_case (intelligence|science|policy), focus, description, domain,
+#           role, instructions
+#
+# Relative directories resolve from the repository root.
+
+[[corpus]]
+directory = "data/immunology"
+name = "Immunology"
+use_case = "science"
+focus = "Therapeutic-window engineering of IL-2 cancer immunotherapies, including receptor bias, tumor targeting, conditional activation, toxicity reduction, anti-tumor efficacy, and limits of clinical translation."
+
+[[corpus]]
+directory = "data/intelligence"
+name = "Critical materials"
+use_case = "intelligence"
+focus = "Rare-earth permanent-magnet supply-chain resilience, focusing on U.S. dependence on China, domestic and allied capacity gaps, mining, separation, refining, alloying, and magnet manufacturing bottlenecks, and on the evidence and assumptions that determine whether the United States can reduce supply-chain exposure within a five-year window."
+
+[[corpus]]
+directory = "data/cyber"
+name = "Ransomware resilience"
+use_case = "policy"
+focus = "Ransomware resilience for a mid-sized hospital, focusing on how cybersecurity guidance prioritizes backups, patching, phishing-resistant MFA, incident response, zero trust, segmentation, recovery planning, and supply-chain risk management, and on the conditions under which these controls reduce ransomware impact."
+
+[[corpus]]
+directory = "data/medical"
+name = "Aspirin prevention"
+use_case = "science"
+focus = "Primary-prevention aspirin recommendations, focusing on how cardiovascular benefit, bleeding risk, age group, baseline cardiovascular risk, patient preferences, mortality, quality-adjusted life-years, and routine-use disutility determine whether aspirin has net benefit for different populations."
+
+[[corpus]]
+directory = "data/energy"
+name = "Energy"
+use_case = "policy"
+focus = "Grid-connected electrolytic hydrogen as a clean-energy resource, focusing on its role as flexible load, long-duration storage, and industrial decarbonization, and on the conditions under which electricity sourcing, time matching, additionality, costs, and grid impacts determine whether it delivers real emissions benefits."
+
+[[corpus]]
+directory = "data/legal"
+name = "Legal"
+use_case = "policy"
+focus = "Legal and factual responsibility for the Sutherland Springs reporting failure, focusing on who had the duty to submit Devin Kelley's criminal-history information to the FBI, whether Air Force failures breached that duty, whether the reporting failure caused the harm, and how regulatory obligations, discretionary-function arguments, Texas duty law, and comparative fault shape the competing liability claims."

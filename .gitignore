@@ -1,0 +1,90 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+MANIFEST
+.installed.cfg
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.hypothesis/
+.tox/
+.nox/
+cython_debug/
+
+# uv / virtualenv
+.venv
+uv.lock.bak
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# Node
+node_modules/
+bun-debug.log*
+npm-debug.log*
+.tanstack/
+*.tsbuildinfo
+.eslintcache
+
+# Build outputs
+dist/
+apps/web/dist/
+apps/web/.vite/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Env files
+.env
+.env.local
+.env.*.local
+
+# Logs
+logs/
+*.log
+
+# Docker volumes
+postgres_data/
+redis_data/
+qdrant_data/
+minio_data/
+clickhouse_data/
+clickhouse_logs/
+
+paper/
+
+# Eval outputs (generated artefacts; committed source only)
+eval/data/figures/
+eval/data/results/
+data/*/
+
+example.md
+.claude/
+# Corpora: the graph dump is tracked, derived stores and transfer bundles are not
+# corpora.toml is a local batch manifest; corpora.example.toml is the tracked template
+corpora.toml
+corpora/*
+!corpora/README.md
+!corpora/graphs.dump
+*.snapshot
+*.tgz

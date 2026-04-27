@@ -1,0 +1,10 @@
+{
+  "name": "groundwork",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "dependencies": {
+    "framer-motion": "^12.38.0"
+  }
+}

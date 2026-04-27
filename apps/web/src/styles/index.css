@@ -1,0 +1,370 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-background: oklch(0.99 0 0);
+  --color-foreground: oklch(0.145 0 0);
+  --color-card: oklch(1 0 0);
+  --color-card-foreground: oklch(0.145 0 0);
+  --color-popover: oklch(1 0 0);
+  --color-popover-foreground: oklch(0.145 0 0);
+  --color-primary: oklch(0.205 0 0);
+  --color-primary-foreground: oklch(0.985 0 0);
+  --color-secondary: oklch(0.97 0 0);
+  --color-secondary-foreground: oklch(0.205 0 0);
+  --color-muted: oklch(0.97 0 0);
+  --color-muted-foreground: oklch(0.5 0 0);
+  --color-accent: oklch(0.95 0 0);
+  --color-accent-foreground: oklch(0.205 0 0);
+  --color-destructive: oklch(0.577 0.245 27.325);
+  --color-destructive-foreground: oklch(0.985 0 0);
+  --color-border: oklch(0.9 0 0);
+  --color-input: oklch(0.9 0 0);
+  --color-ring: oklch(0.6 0 0);
+
+  --color-claim: #3b82f6;
+  --color-grounds: #14b8a6;
+  --color-warrant: #f59e0b;
+  --color-backing: #22c55e;
+  --color-qualifier: #9ca3af;
+  --color-rebuttal: #ef4444;
+
+  --color-agent-analyst: #3b82f6;
+  --color-agent-evaluator: #f59e0b;
+  --color-agent-generator: #22c55e;
+  --color-agent-orchestrator: #8b5cf6;
+  --color-agent-conversational: #9ca3af;
+
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", monospace;
+
+  --radius: 0.5rem;
+}
+
+.dark {
+  --color-background: oklch(0.15 0 0);
+  --color-foreground: oklch(0.985 0 0);
+  --color-card: oklch(0.19 0 0);
+  --color-card-foreground: oklch(0.985 0 0);
+  --color-popover: oklch(0.19 0 0);
+  --color-popover-foreground: oklch(0.985 0 0);
+  --color-primary: oklch(0.96 0 0);
+  --color-primary-foreground: oklch(0.18 0 0);
+  --color-secondary: oklch(0.24 0 0);
+  --color-secondary-foreground: oklch(0.985 0 0);
+  --color-muted: oklch(0.22 0 0);
+  --color-muted-foreground: oklch(0.72 0 0);
+  --color-accent: oklch(0.28 0 0);
+  --color-accent-foreground: oklch(0.985 0 0);
+  --color-destructive: oklch(0.64 0.23 25);
+  --color-destructive-foreground: oklch(0.985 0 0);
+  --color-border: oklch(0.28 0 0);
+  --color-input: oklch(0.28 0 0);
+  --color-ring: oklch(0.7 0 0);
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+:root {
+  color-scheme: light;
+}
+
+.dark body {
+  color-scheme: dark;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+*,
+::after,
+::before {
+  border-color: var(--color-border);
+}
+
+.gw-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--color-muted-foreground) 25%, transparent) transparent;
+  scrollbar-gutter: stable;
+}
+
+.gw-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.gw-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gw-scroll::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklch, var(--color-muted-foreground) 22%, transparent);
+  border-radius: 9999px;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  transition: background-color 0.2s ease;
+}
+
+.gw-scroll:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklch, var(--color-muted-foreground) 45%, transparent);
+  background-clip: padding-box;
+}
+
+.gw-scroll-tight {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--color-muted-foreground) 25%, transparent) transparent;
+}
+
+.gw-scroll-tight::-webkit-scrollbar {
+  width: 4px;
+}
+
+.gw-scroll-tight::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gw-scroll-tight::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklch, var(--color-muted-foreground) 30%, transparent);
+  border-radius: 9999px;
+}
+
+@keyframes gw-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.gw-fade-up {
+  animation: gw-fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes gw-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.gw-fade-in {
+  animation: gw-fade-in 0.2s ease-out;
+}
+
+@keyframes gw-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.gw-slide-in-left {
+  animation: gw-slide-in-left 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes gw-grow-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.gw-grow-bar {
+  transform-origin: left;
+  animation: gw-grow-bar 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes gw-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.gw-pop-in {
+  animation: gw-pop-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes gw-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+.gw-typing-dot {
+  animation: gw-typing 1.2s ease-in-out infinite;
+}
+
+@keyframes gw-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.gw-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--color-muted-foreground) 0%,
+    color-mix(in oklch, var(--color-muted-foreground) 30%, transparent) 40%,
+    var(--color-foreground) 50%,
+    color-mix(in oklch, var(--color-muted-foreground) 30%, transparent) 60%,
+    var(--color-muted-foreground) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gw-shimmer 2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gw-fade-up,
+  .gw-fade-in,
+  .gw-slide-in-left,
+  .gw-pop-in,
+  .gw-typing-dot,
+  .gw-shimmer,
+  .gw-grow-bar {
+    animation: none;
+  }
+}
+
+.gw-canvas {
+  --xy-background-color: var(--color-background);
+  --xy-edge-stroke: color-mix(in oklch, var(--color-muted-foreground) 30%, transparent);
+  --xy-edge-stroke-width: 1.5;
+  --xy-node-border-radius: 12px;
+  --xy-attribution-background-color: transparent;
+}
+
+.gw-canvas .react-flow__attribution {
+  display: none;
+}
+
+.gw-canvas .react-flow__handle {
+  width: 5px;
+  height: 5px;
+  border: none;
+  background: color-mix(in oklch, var(--color-muted-foreground) 40%, transparent);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.gw-canvas .react-flow__node:hover .react-flow__handle {
+  opacity: 1;
+}
+
+.gw-canvas .react-flow__handle.gw-conn {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  border: 2px solid var(--color-card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  transition:
+    opacity 0.15s ease,
+    box-shadow 0.12s ease;
+}
+
+.gw-canvas .react-flow__handle.gw-conn-in {
+  background: color-mix(in oklch, var(--color-muted-foreground) 50%, transparent);
+}
+
+.gw-canvas .react-flow__node:hover .react-flow__handle.gw-conn-out {
+  opacity: 0.9;
+}
+
+.gw-canvas .react-flow__node:hover .react-flow__handle.gw-conn-in {
+  opacity: 0.55;
+}
+
+.gw-canvas .react-flow__handle.gw-conn:hover {
+  opacity: 1;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.22),
+    0 0 0 4px color-mix(in oklch, var(--color-primary) 25%, transparent);
+  cursor: crosshair;
+}
+
+.gw-canvas .react-flow__handle.gw-conn.connectingto,
+.gw-canvas .react-flow__handle.gw-conn.valid {
+  opacity: 1;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.22),
+    0 0 0 4px color-mix(in oklch, var(--color-primary) 30%, transparent);
+}
+
+.gw-pill {
+  animation: gw-fade-up 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.gw-mark {
+  --mark: var(--color-muted-foreground);
+  background: color-mix(in oklch, var(--mark) 13%, transparent);
+  box-shadow: inset 0 -1.5px 0 color-mix(in oklch, var(--mark) 45%, transparent);
+  border-radius: 3px;
+  padding: 1px 3px;
+  color: inherit;
+  cursor: pointer;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  transition:
+    background 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.gw-mark:hover,
+.gw-mark[data-active="true"] {
+  background: color-mix(in oklch, var(--mark) 26%, transparent);
+  box-shadow: inset 0 -2px 0 var(--mark);
+}
+
+.gw-mark:active {
+  background: color-mix(in oklch, var(--mark) 34%, transparent);
+}
+
+.gw-passage {
+  border-left: 2px solid transparent;
+  margin-left: -12px;
+  padding-left: 10px;
+  border-radius: 2px;
+  transition: border-color 0.16s ease;
+}
+
+.gw-passage:hover,
+.gw-passage[data-active="true"],
+.gw-passage[data-hovered="true"] {
+  border-left-color: color-mix(in oklch, var(--color-primary) 45%, transparent);
+}

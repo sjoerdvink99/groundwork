@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+ROOT="$(git rev-parse --show-toplevel)"
+STAGED=$(git diff --cached --name-only --diff-filter=ACM)
+
+step() { echo -e "\n${YELLOW}▶ $1${NC}"; }
+ok()   { echo -e "${GREEN}✓ $1${NC}"; }
+fail() { echo -e "${RED}✗ $1${NC}"; exit 1; }
+
+step "merge conflict markers"
+if echo "$STAGED" | xargs grep -l "^<<<<<<< \|^=======$\|^>>>>>>> " 2>/dev/null; then
+  fail "merge conflict markers found in staged files"
+fi
+ok "merge conflict markers"
+
+step "private keys"
+if echo "$STAGED" | xargs grep -l "\-\-\-\-\-BEGIN.*PRIVATE KEY\-\-\-\-\-" 2>/dev/null; then
+  fail "private key detected in staged files"
+fi
+ok "private keys"
+
+step "large files (>1000 KB)"
+while IFS= read -r file; do
+  [[ -f "$ROOT/$file" ]] || continue
+  size=$(wc -c < "$ROOT/$file")
+  if (( size > 1024000 )); then
+    fail "staged file too large ($(( size / 1024 )) KB): $file"
+  fi
+done <<< "$STAGED"
+ok "large files"
+
+step "trailing whitespace"
+if echo "$STAGED" | xargs grep -Pl " +$" 2>/dev/null; then
+  fail "trailing whitespace found in staged files"
+fi
+ok "trailing whitespace"
+
+step "end of file newline"
+while IFS= read -r file; do
+  [[ -f "$ROOT/$file" ]] || continue
+  if [[ -s "$ROOT/$file" ]] && [[ "$(tail -c 1 "$ROOT/$file" | wc -l)" -eq 0 ]]; then
+    fail "missing newline at end of file: $file"
+  fi
+done <<< "$STAGED"
+ok "end of file newline"
+
+step "yaml syntax"
+echo "$STAGED" | grep -E "\.ya?ml$" | while IFS= read -r file; do
+  python3 -c "import sys, yaml; yaml.safe_load(open('$ROOT/$file'))" 2>/dev/null \
+    || fail "invalid yaml: $file"
+done
+ok "yaml syntax"
+
+step "ruff lint"
+uv run ruff check apps/ packages/ || fail "ruff check failed"
+ok "ruff lint"
+
+step "ruff format"
+uv run ruff format --check apps/ packages/ || fail "ruff format check failed — run 'make format'"
+ok "ruff format"
+
+step "eslint"
+bun --filter @episteme/web lint || fail "eslint failed"
+ok "eslint"
+
+step "tests: shared"
+(cd "$ROOT/packages/shared" && uv run pytest -q) || fail "shared tests failed"
+ok "tests: shared"
+
+step "tests: api"
+(cd "$ROOT/apps/api" && uv run pytest -q) || fail "api tests failed"
+ok "tests: api"
+
+step "tests: worker"
+(cd "$ROOT/apps/worker" && uv run pytest -q) || fail "worker tests failed"
+ok "tests: worker"
+
+step "tests: web"
+bun --filter @episteme/web test --run || fail "web tests failed"
+ok "tests: web"
+
+echo -e "\n${GREEN}All checks passed.${NC}"

@@ -131,6 +131,16 @@ def test_boilerplate_matcher_accepts_real_headings():
     assert not is_boilerplate(["Reference Architecture"])
 
 
+def test_boilerplate_matcher_reads_the_whole_heading():
+    assert is_boilerplate(["7. References"])
+    assert is_boilerplate(["IV. Acknowledgements"])
+    assert is_boilerplate(["References and Notes"])
+    assert is_boilerplate(["Funding"])
+    assert not is_boilerplate(["Funding Shortfalls Hinder Migration"])
+    assert not is_boilerplate(["Index of Industrial Production"])
+    assert not is_boilerplate(["Contents of the Agreement"])
+
+
 def test_discourse_marker_detection_is_prefix_anchored():
     assert starts_with_discourse_marker("However, the data disagree.")
     assert starts_with_discourse_marker("Because coverage rose, incidence fell.")

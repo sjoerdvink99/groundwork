@@ -187,14 +187,14 @@ def test_weakness_items_rank_by_category():
             "load_bearing": [{"type": "warrant", "reason": "no warrant links grounds to claim"}],
         }
     ]
-    counters = [{"argument_id": str(uuid.uuid4()), "claim_text": "opposing view"}]
+    counters = [{"argument_id": str(uuid.uuid4()), "handle": "A2", "claim_text": "opposing view"}]
 
     items = _weakness_items(gaps, robustness, counters, table)
 
     ranks = [it["rank"] for it in items]
     assert ranks == sorted(ranks)
     kinds = [it["kind"] for it in items]
-    assert kinds[0] == "gap"  # the unaddressed rebuttal ranks first
+    assert kinds[0] == "gap"
     assert "linchpin" in kinds and "counter" in kinds
     linchpin = next(it for it in items if it["kind"] == "linchpin")
     assert linchpin["component_type"] == "warrant"
@@ -323,4 +323,4 @@ async def test_run_inquiry_survives_a_retrieval_failure(monkeypatch):
     assert outcome.payload is not None
     assert outcome.payload["sources"] == []
     assert outcome.argument_ids == []
-    assert "No arguments" in outcome.results_context
+    assert "search failed" in outcome.results_context

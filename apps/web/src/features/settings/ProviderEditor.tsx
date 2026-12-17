@@ -19,16 +19,9 @@ interface Props {
   status: SlotStatus;
   defaultOpenaiModel: string;
   estimateCorpusId?: string;
-  onDone?: () => void;
 }
 
-export function ProviderEditor({
-  slot,
-  status,
-  defaultOpenaiModel,
-  estimateCorpusId,
-  onDone,
-}: Props) {
+export function ProviderEditor({ slot, status, defaultOpenaiModel, estimateCorpusId }: Props) {
   const [provider, setProvider] = useState<LlmProvider>(status.provider);
   const [baseUrl, setBaseUrl] = useState(
     status.provider === "local" ? status.base_url : "http://localhost:11434/v1",
@@ -59,10 +52,7 @@ export function ProviderEditor({
           : { provider, model: openaiModel.trim(), api_key: apiKey.trim() },
       );
       setApiKey("");
-      onDone?.();
-    } catch {
-      // surfaced through configure.error
-    }
+    } catch {}
   }
 
   return (

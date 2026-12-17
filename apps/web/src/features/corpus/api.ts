@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Corpus, CorpusContext, Document, DocumentReader } from "@/lib/types";
-import { BASE, fetchJson } from "@/lib/fetch";
+import { BASE, fetchDelete, fetchJson } from "@/lib/fetch";
 
 export function useCorpora() {
   return useQuery({
@@ -88,9 +88,9 @@ export function useUploadDocument(corpusId: string) {
 export function useDeleteDocument(corpusId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (documentId: string) =>
-      fetch(`${BASE}/documents/${documentId}`, { method: "DELETE" }),
+    mutationFn: (documentId: string) => fetchDelete(`${BASE}/documents/${documentId}`),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["argument-graph", corpusId] });
       qc.invalidateQueries({ queryKey: ["documents", corpusId] });
       qc.invalidateQueries({ queryKey: ["corpora", corpusId] });
     },

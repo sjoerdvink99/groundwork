@@ -1,11 +1,10 @@
 import uuid
-from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from groundwork.repositories.models import ArgumentModel, ClaimModel, SegmentModel
+from groundwork.repositories.models import ArgumentModel, SegmentModel
 
 
 class ArgumentRepository:
@@ -46,30 +45,3 @@ class ArgumentRepository:
             .order_by(SegmentModel.ordinal)
         )
         return list(result.scalars().all())
-
-    async def count_by_corpus(self, corpus_id: uuid.UUID) -> int:
-        result = await self._session.execute(
-            select(func.count()).where(ArgumentModel.corpus_id == corpus_id)
-        )
-        return result.scalar_one()
-
-    async def claim_count_by_corpus(self, corpus_id: uuid.UUID) -> int:
-        result = await self._session.execute(
-            select(func.count())
-            .select_from(ClaimModel)
-            .join(ArgumentModel, ArgumentModel.id == ClaimModel.argument_id)
-            .where(ArgumentModel.corpus_id == corpus_id)
-        )
-        return result.scalar_one()
-
-    async def get_claim_texts_by_ids(self, argument_ids: list[UUID]) -> list[tuple[UUID, str]]:
-        if not argument_ids:
-            return []
-        rows = (
-            await self._session.execute(
-                select(ClaimModel.argument_id, ClaimModel.text).where(
-                    ClaimModel.argument_id.in_(argument_ids)
-                )
-            )
-        ).all()
-        return [(r[0], r[1]) for r in rows]

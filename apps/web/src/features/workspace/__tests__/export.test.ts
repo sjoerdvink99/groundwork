@@ -66,8 +66,6 @@ describe("buildBrief", () => {
           payload: {
             type: "evidence",
             hypothesis: { id: "h1", text: claim.text },
-            support_count: 2,
-            attack_count: 1,
             supporting: [piece({ argument_id: "arg-1" }), piece({ argument_id: "arg-3" })],
             opposing: [
               piece({
@@ -86,7 +84,7 @@ describe("buildBrief", () => {
 
     expect(brief).toContain("# Analyst brief — IC Assessments");
     expect(brief).toContain("### C1 — Iran has an active nuclear program");
-    expect(brief).toContain("**Mixed support — +2 / −1**");
+    expect(brief).toContain("**Leans supported — +2 / −1**");
     expect(brief).toContain("| Opposes | counter \\| evidence |");
   });
 
@@ -106,8 +104,6 @@ describe("buildBrief", () => {
           payload: {
             type: "evidence",
             hypothesis: { id: "h1", text: claim.text },
-            support_count: 0,
-            attack_count: 0,
             supporting: [],
             opposing: [],
             evidence_pool_size: 8,
@@ -118,7 +114,7 @@ describe("buildBrief", () => {
       labels: new Map([["h1", "C1"]]),
     });
 
-    expect(brief).toContain("**No bearing evidence** — none of the 8 weighed corpus arguments");
+    expect(brief).toContain("**No bearing evidence** — none of the 8 weighed evidence components");
     expect(brief).not.toContain("Unsupported — 0%");
     expect(brief).not.toContain("| Stance | Evidence |");
   });
@@ -139,8 +135,6 @@ describe("buildBrief", () => {
           payload: {
             type: "evidence",
             hypothesis: { id: "h1", text: claim.text },
-            support_count: 1,
-            attack_count: 0,
             supporting: [piece({ argument_id: "arg-1" })],
             opposing: [],
             evidence_pool_size: 8,
@@ -154,7 +148,7 @@ describe("buildBrief", () => {
 
     expect(brief).toContain("# Intelligence assessment — IC Assessments");
     expect(brief).toContain("## Key judgments");
-    expect(brief).toContain("**High confidence — well supported — +1 / −0**");
+    expect(brief).toContain("**Supported — +1 / −0**");
     expect(brief).toContain("analyst verdict: Confirmed");
   });
 

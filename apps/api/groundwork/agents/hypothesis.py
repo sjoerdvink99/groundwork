@@ -9,24 +9,19 @@ from groundwork.agents.context import AuthoredClaimInput, OperationContext
 from groundwork.agents.handles import HandleTable, build_handle_table, load_arguments
 from groundwork.agents.operations import OperationOutcome
 from groundwork.agents.stance import StanceJudgment, classify_impacts, classify_stances
-from groundwork.domain.hypothesis import (
-    ReweighHypothesisResult,
-    ReweighRequest,
-    ReweighResponse,
-)
 from groundwork.domain.search import ComponentHit, SearchResultKind
 from groundwork.llm.provider import LLMProvider
 from groundwork.repositories.models import ArgumentModel
 from groundwork.repositories.search import SearchRepository
 from groundwork.services.search import component_search
 
-_PER_QUERY_LIMIT = 12
+_SEARCH_DEPTH = 60
 _POOL_LIMIT = 24
 _GROUPED_LIMIT = 12
+_PER_DOCUMENT_LIMIT = 5
+_ARGUMENT_LOAD_LIMIT = 80
 _TEXT_PREVIEW = 240
 _MIN_EVIDENCE_WORDS = 8
-_HYPOTHESIS_NS = uuid.UUID("6f9619ff-8b86-d011-b42d-00cf4fc964ff")
-
 _EVIDENCE_TYPES: tuple[SearchResultKind, ...] = ("grounds", "backing", "rebuttal", "claim")
 _TYPE_QUOTA: dict[str, int] = {"grounds": 10, "rebuttal": 6, "claim": 6, "backing": 5}
 _COMPONENT_RELATIONSHIPS: dict[str, str] = {
@@ -51,10 +46,6 @@ class ScoredHypothesis:
     @property
     def margin(self) -> int:
         return self.support_count - self.attack_count
-
-
-def _hypothesis_node_id(authored_id: str) -> uuid.UUID:
-    return uuid.uuid5(_HYPOTHESIS_NS, authored_id)
 
 
 def _long_enough(text: str) -> bool:
@@ -82,13 +73,36 @@ def _components_of(argument: ArgumentModel) -> list[ComponentHit]:
     return components
 
 
-def _apply_quota(candidates: list[ComponentHit]) -> list[ComponentHit]:
+def _interleave_by_document(
+    candidates: list[ComponentHit], document_of: dict[uuid.UUID, uuid.UUID]
+) -> list[ComponentHit]:
+    by_document: dict[uuid.UUID | None, list[ComponentHit]] = {}
+    for candidate in candidates:
+        by_document.setdefault(document_of.get(candidate.argument_id), []).append(candidate)
+    ordered: list[ComponentHit] = []
+    for round_index in range(max((len(group) for group in by_document.values()), default=0)):
+        for group in by_document.values():
+            if round_index < len(group):
+                ordered.append(group[round_index])
+    return ordered
+
+
+def _apply_quota(
+    candidates: list[ComponentHit], document_of: dict[uuid.UUID, uuid.UUID]
+) -> list[ComponentHit]:
     taken: dict[str, int] = {}
+    per_document: dict[uuid.UUID | None, int] = {}
     selected: list[ComponentHit] = []
     for candidate in candidates:
+        document_id = document_of.get(candidate.argument_id)
+        drawn = per_document.get(document_id, 0)
         used = taken.get(candidate.component_type, 0)
-        if used >= _TYPE_QUOTA.get(candidate.component_type, _POOL_LIMIT):
-            continue
+        if drawn:
+            if drawn >= _PER_DOCUMENT_LIMIT:
+                continue
+            if used >= _TYPE_QUOTA.get(candidate.component_type, _POOL_LIMIT):
+                continue
+        per_document[document_id] = drawn + 1
         taken[candidate.component_type] = used + 1
         selected.append(candidate)
         if len(selected) >= _POOL_LIMIT:
@@ -110,7 +124,7 @@ async def _retrieve_evidence(
             _EVIDENCE_TYPES,
             ctx.embedding_repo,
             search_repo,
-            limit=_PER_QUERY_LIMIT,
+            limit=_SEARCH_DEPTH,
         ):
             if hit.component_id in seen_components or _normalized(hit.text) in restatements:
                 continue
@@ -125,7 +139,7 @@ async def _retrieve_evidence(
             seen_arguments.add(hit.argument_id)
             ordered_arguments.append(hit.argument_id)
 
-    arguments = await load_arguments(ordered_arguments, ctx)
+    arguments = await load_arguments(ordered_arguments[:_ARGUMENT_LOAD_LIMIT], ctx)
     if not arguments:
         return [], []
 
@@ -153,7 +167,8 @@ async def _retrieve_evidence(
         picked.add(component.component_id)
         candidates.append(component)
 
-    selected = _apply_quota(candidates)
+    document_of = {arg.id: arg.document_id for arg in arguments}
+    selected = _apply_quota(_interleave_by_document(candidates, document_of), document_of)
     contributing = {component.argument_id for component in selected}
     return [arg for arg in arguments if arg.id in contributing], selected
 
@@ -290,8 +305,6 @@ def _hypothesis_summary(h: ScoredHypothesis) -> dict[str, Any]:
         "id": h.id,
         "label": h.label,
         "text": h.text,
-        "support_count": h.support_count,
-        "attack_count": h.attack_count,
         "supporting": _sorted_pieces(h.pieces, "support"),
         "opposing": _sorted_pieces(h.pieces, "attack"),
         "themes": _theme_contributions(h.pieces),
@@ -429,12 +442,13 @@ async def run_hypothesis_operation(
 
     outcome = OperationOutcome(handles=HandleTable())
     if not authored:
-        outcome.reasoning.append("No hypothesis was provided to ground.")
+        outcome.reasoning.append("No claim was provided to test.")
         return outcome
 
     arguments, components = await _retrieve_evidence([a.text for a in authored], ctx)
     if not components:
         outcome.reasoning.append("No related evidence was found in the corpus.")
+        outcome.results_context = "No evidence in the corpus bears on this claim."
         return outcome
 
     table = build_handle_table(arguments)
@@ -467,7 +481,7 @@ async def run_hypothesis_operation(
         )
     outcome.reasoning.append(
         f"Classified evidential stance against {len(authored)} "
-        f"hypothes{'es' if len(authored) != 1 else 'is'}"
+        f"claim{'s' if len(authored) != 1 else ''}"
     )
     outcome.reasoning.append("Tallied supporting and opposing evidence for each claim")
 
@@ -481,8 +495,6 @@ async def run_hypothesis_operation(
         outcome.payload = {
             "type": "evidence",
             "hypothesis": {"id": h.id, "text": h.text},
-            "support_count": h.support_count,
-            "attack_count": h.attack_count,
             "supporting": _sorted_pieces(h.pieces, "support"),
             "opposing": _sorted_pieces(h.pieces, "attack"),
             "evidence_pool_size": len(components),
@@ -548,6 +560,7 @@ async def run_impact_operation(
     arguments, components = await _retrieve_evidence([note.text], ctx)
     if not components:
         outcome.reasoning.append("No related claims were found in the corpus.")
+        outcome.results_context = "Nothing in the corpus relates to this new evidence."
         return outcome
 
     table = build_handle_table(arguments)
@@ -587,29 +600,3 @@ async def run_impact_operation(
     ]
     outcome.results_context = "\n".join(context)
     return outcome
-
-
-def reweigh(request: ReweighRequest) -> ReweighResponse:
-    results: list[ReweighHypothesisResult] = []
-    for hyp in request.hypotheses:
-        support_count = attack_count = 0
-        for ev in request.evidence:
-            stance = ev.stances.get(hyp.id)
-            if stance is None:
-                continue
-            if stance.stance == "support":
-                support_count += 1
-            elif stance.stance == "attack":
-                attack_count += 1
-        results.append(
-            ReweighHypothesisResult(
-                id=hyp.id,
-                support_count=support_count,
-                attack_count=attack_count,
-            )
-        )
-
-    ranking = [
-        r.id for r in sorted(results, key=lambda x: x.support_count - x.attack_count, reverse=True)
-    ]
-    return ReweighResponse(hypotheses=results, ranking=ranking)

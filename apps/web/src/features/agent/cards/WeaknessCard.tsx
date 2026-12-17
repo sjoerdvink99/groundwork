@@ -88,7 +88,7 @@ export function WeaknessCard({
 }) {
   if (payload.items.length === 0) {
     return (
-      <Card title="Weakest links" accent="--color-rebuttal">
+      <Card title="Weakest links">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           No structural gaps, fragile linchpins, or corpus counter-evidence detected. This selection
           is robust.
@@ -97,18 +97,14 @@ export function WeaknessCard({
     );
   }
   return (
-    <Card title="Weakest links" accent="--color-rebuttal" count={payload.items.length}>
+    <Card title="Weakest links" count={payload.items.length}>
       <p className="text-[9px] leading-relaxed text-muted-foreground/70">
         Ranked by category — structural gaps, fragile arguments, and corpus counter-evidence in one
         view. Each row offers the next move.
       </p>
       <div className="space-y-1.5">
         {payload.items.map((item, i) => (
-          <Row
-            key={`${item.kind}-${item.argument_id ?? item.counter_argument_id ?? i}`}
-            item={item}
-            corpusId={corpusId}
-          />
+          <Row key={i} item={item} corpusId={corpusId} />
         ))}
       </div>
     </Card>

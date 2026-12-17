@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from groundwork.repositories.models import ArgumentModel, DocumentModel, SegmentModel
@@ -75,9 +75,5 @@ class DocumentRepository:
             spans.setdefault(document_id, []).append((argument_id, start, end))
         return spans
 
-    async def delete(self, document_id: uuid.UUID) -> DocumentModel | None:
-        doc = await self.get_by_id(document_id)
-        if doc:
-            await self._session.delete(doc)
-            await self._session.flush()
-        return doc
+    async def delete(self, document_id: uuid.UUID) -> None:
+        await self._session.execute(delete(DocumentModel).where(DocumentModel.id == document_id))

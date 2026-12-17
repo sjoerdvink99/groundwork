@@ -9,18 +9,15 @@ import {
   ReactFlowProvider,
   applyNodeChanges,
   useReactFlow,
-  type Connection,
   type NodeChange,
-  type OnConnectEnd,
   type OnSelectionChangeParams,
 } from "@xyflow/react";
-import { Maximize2, Minus, Plus, Scale, Trash2, Wand2, Workflow } from "lucide-react";
+import { Workflow } from "lucide-react";
 import { useArgumentGraph } from "@/features/argument-graph/api";
 import { useBridgeColors } from "@/features/projection-view/bridge";
 import { useCorpus } from "@/features/corpus/api";
 import {
   groupIdFromNode,
-  matchSignature,
   themeNodeId,
   useWorkspaceStore,
   verdictSignature,
@@ -28,79 +25,38 @@ import {
   type CollapsedArgument,
   type ManualEdge,
   type SemanticGroup,
+  type StanceTarget,
   type ThemeNode,
   type WorkspaceNode,
   type WorkspaceResult,
 } from "@/stores/workspace-store";
 import { groupLabelsByArgument } from "@/features/projection-view/groups";
-import { addComponentAt, addComponents } from "./add";
+import { addComponents } from "./add";
 import type { DraftContextItem } from "./draft-api";
 import { buildDraftContexts } from "./draft-context";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useArgumentDetailStore } from "@/stores/argument-detail-store";
-import type {
-  CitationHandle,
-  OperationResultPayload,
-  ToulminComponentNode,
-  ToulminComponentType,
-} from "@/lib/types";
-import { OPERATIONS, type OperationDef, type OperationType } from "@/lib/operations";
-import { streamAgent } from "@/features/agent/api";
+import type { EvidenceStance, ToulminComponentNode, ToulminComponentType } from "@/lib/types";
+import { OPERATIONS, type OperationDef } from "@/lib/operations";
 import { lensFromPayload, useLensStore } from "@/stores/lens-store";
 import { ToulminPill, type ToulminPillNode } from "./ToulminPill";
 import { ResultNode, type ResultFlowNode } from "./ResultNode";
-import { ClaimPill, type ClaimFlowNode } from "./ClaimPill";
-import { NotePill, type NoteFlowNode } from "./NotePill";
-import { AuthoredPill, type AuthoredFlowNode } from "./AuthoredPill";
+import { ClaimPill } from "./ClaimPill";
+import { NotePill } from "./NotePill";
+import { AuthoredPill } from "./AuthoredPill";
 import { ThemePill, type ThemeFlowNode } from "./ThemePill";
-import { AddNodeMenu } from "./AddNodeMenu";
-import { CanvasSettingsMenu } from "./CanvasSettingsMenu";
 import { ClaimBar } from "./ClaimBar";
 import { CommandBar } from "./CommandBar";
 import { SelectionContextMenu, WorkspaceNodeContextMenu } from "./WorkspaceNodeContextMenu";
-import {
-  buildChainInputs,
-  buildComponentResolver,
-  nextClaimPosition,
-  selectChainPieces,
-} from "./chain";
+import { nextClaimPosition } from "./chain";
 import { layoutArgumentContext } from "./layout";
 import { latestClaimStats, leadingClaim, runningClaimIds } from "./claim-stats";
-import { placeResultNode } from "./result-layout";
 import { useChainSync } from "./useChainSync";
-import { reweighHypotheses } from "./hypothesis-api";
-import {
-  allPieces,
-  applyReweighToEvidence,
-  applyReweighToWeigh,
-  buildReweighBody,
-} from "./chain-sync";
-import {
-  DRAWER_GAP,
-  DRAWER_HALF_WIDTH,
-  resolveAction,
-  resolveDrop,
-  type BalanceAction,
-  type BalanceHit,
-} from "./balance/basin";
-import { balanceResultPayload, type BalanceNode } from "./balance/apply";
 import { EdgeLabelVisibilityContext, useVisibleEdgeLabels } from "./edge-label-layout";
-import {
-  BalanceOverlay,
-  type BalanceFlash,
-  type BalanceOverlayCenter,
-} from "./balance/BalanceOverlay";
+import { BalanceOverlay } from "./balance/BalanceOverlay";
 import { WorkspaceEdge } from "./WorkspaceEdge";
 import { WorkspaceEdgeMenu } from "./WorkspaceEdgeMenu";
 import { EdgeDropMenu } from "./EdgeDropMenu";
-import {
-  dropAuthorOptions,
-  dropCorpusOptions,
-  type DropAuthorOption,
-  type DropCorpusOption,
-} from "./edge-drop";
-import { ExportMenu } from "./ExportMenu";
-import { admissibleRelations, inferRelation, type NodeKind } from "@/lib/grammar";
 import { buildWorkspaceEdges, remapCollapsedEdges, type WorkspaceFlowEdge } from "./edges";
 import { authoredLabels } from "./labels";
 import { keywordsByNode } from "./keywords";
@@ -114,15 +70,11 @@ import {
   sharedComponentIds,
 } from "./collapse";
 import { computeRelayout, type Point } from "./relayout";
-
-export type CanvasNode =
-  | ToulminPillNode
-  | ResultFlowNode
-  | ClaimFlowNode
-  | NoteFlowNode
-  | AuthoredFlowNode
-  | ThemeFlowNode
-  | ArgumentFlowNode;
+import { useBalanceMode } from "./balance/useBalanceMode";
+import type { CanvasNode } from "./canvas-node";
+import { CanvasControls } from "./CanvasControls";
+import { useConnections } from "./useConnections";
+import { useOperationRunner } from "./useOperationRunner";
 
 const nodeTypes = {
   toulminPill: ToulminPill,
@@ -137,19 +89,6 @@ const nodeTypes = {
 const edgeTypes = {
   workspaceEdge: WorkspaceEdge,
 };
-
-const BALANCEABLE_EVIDENCE_TYPES = new Set<ToulminComponentType>([
-  "grounds",
-  "backing",
-  "rebuttal",
-  "claim",
-]);
-
-const DOCK_SLOT_W = 184;
-const DOCK_SLOT_H = 30;
-const DOCK_GAP_X = 10;
-const DOCK_GAP_Y = 8;
-const DOCK_BAR_CLEARANCE = 20;
 
 const EMPTY_NODES: WorkspaceNode[] = [];
 const EMPTY_RESULTS: WorkspaceResult[] = [];
@@ -169,70 +108,6 @@ const NOMINAL_NODE_SIZE: Record<string, { width: number; height: number }> = {
   resultNode: { width: 272, height: 172 },
   themeNode: { width: 212, height: 132 },
 };
-
-const BTN =
-  "flex h-6 w-6 items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
-
-const STREAM_FLUSH_MS = 120;
-
-function CanvasControls({
-  corpusId,
-  corpusName,
-  onClear,
-  onRelayout,
-  balanceMode,
-  onToggleBalance,
-  wrapperRef,
-}: {
-  corpusId: string;
-  corpusName: string;
-  onClear: () => void;
-  onRelayout: () => void;
-  balanceMode: boolean;
-  onToggleBalance: () => void;
-  wrapperRef: React.RefObject<HTMLDivElement | null>;
-}) {
-  const { zoomIn, zoomOut, fitView } = useReactFlow();
-
-  return (
-    <div className="pointer-events-auto flex shrink-0 divide-x divide-border overflow-hidden rounded-md border border-border bg-card/95 shadow-sm backdrop-blur">
-      <AddNodeMenu corpusId={corpusId} buttonClass={BTN} />
-      <button onClick={() => zoomIn()} title="Zoom in" className={BTN}>
-        <Plus size={12} />
-      </button>
-      <button onClick={() => zoomOut()} title="Zoom out" className={BTN}>
-        <Minus size={12} />
-      </button>
-      <button onClick={() => fitView({ padding: 0.3 })} title="Fit view" className={BTN}>
-        <Maximize2 size={12} />
-      </button>
-      <button
-        onClick={onRelayout}
-        title="Tidy layout — arrange nodes by argument structure"
-        className={BTN}
-      >
-        <Wand2 size={12} />
-      </button>
-      <button
-        onClick={onToggleBalance}
-        title="Balance view — drag evidence into a claim's support or oppose zone"
-        className={`${BTN} ${balanceMode ? "bg-primary/15 text-primary" : ""}`}
-      >
-        <Scale size={12} />
-      </button>
-      <ExportMenu
-        corpusId={corpusId}
-        corpusName={corpusName}
-        wrapperRef={wrapperRef}
-        buttonClass={BTN}
-      />
-      <CanvasSettingsMenu buttonClass={BTN} />
-      <button onClick={onClear} title="Clear canvas" className={`${BTN} hover:text-destructive`}>
-        <Trash2 size={12} />
-      </button>
-    </div>
-  );
-}
 
 interface Props {
   corpusId: string;
@@ -260,8 +135,6 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
     (s) => s.workspaces[corpusId]?.assessments ?? EMPTY_ASSESSMENTS,
   );
   const setAssessment = useWorkspaceStore((s) => s.setAssessment);
-  const addAuthored = useWorkspaceStore((s) => s.addAuthored);
-  const connectNodes = useWorkspaceStore((s) => s.connectNodes);
   const setEdgeRelation = useWorkspaceStore((s) => s.setEdgeRelation);
   const removeEdge = useWorkspaceStore((s) => s.removeEdge);
   const promote = useWorkspaceStore((s) => s.promote);
@@ -269,14 +142,9 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
   const removeNode = useWorkspaceStore((s) => s.removeNode);
   const updateNodeText = useWorkspaceStore((s) => s.updateNodeText);
   const requestOperation = useWorkspaceStore((s) => s.requestOperation);
-  const addResult = useWorkspaceStore((s) => s.addResult);
-  const updateResult = useWorkspaceStore((s) => s.updateResult);
-  const curateResult = useWorkspaceStore((s) => s.curateResult);
   const moveResult = useWorkspaceStore((s) => s.moveResult);
   const removeResult = useWorkspaceStore((s) => s.removeResult);
   const clear = useWorkspaceStore((s) => s.clear);
-  const operationRequest = useWorkspaceStore((s) => s.operationQueue[0] ?? null);
-  const dequeueOperation = useWorkspaceStore((s) => s.dequeueOperation);
 
   const selectArguments = useSelectionStore((s) => s.selectArguments);
   const setSelectedComponentIds = useSelectionStore((s) => s.setSelectedComponentIds);
@@ -286,7 +154,7 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
   const { data: graph } = useArgumentGraph(corpusId);
   const { data: corpus } = useCorpus(corpusId);
   const bridgeColors = useBridgeColors(corpusId);
-  const { fitView, screenToFlowPosition } = useReactFlow();
+  const { fitView } = useReactFlow();
 
   useChainSync(corpusId);
 
@@ -385,8 +253,10 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
 
   const impactStats = useMemo(() => {
     const map = new Map<string, { strengthens: number; weakens: number }>();
+    const texts = new Map(storeNodes.map((n) => [n.id, n.text]));
     for (const result of storeResults) {
-      if (result.payload?.type === "impact") {
+      if (result.payload?.type !== "impact") continue;
+      if (result.payload.note.text === texts.get(result.payload.note.id)) {
         map.set(result.payload.note.id, {
           strengthens: result.payload.strengthens.length,
           weakens: result.payload.weakens.length,
@@ -394,10 +264,12 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
       }
     }
     return map;
-  }, [storeResults]);
+  }, [storeResults, storeNodes]);
 
   const weighable =
-    storeNodes.filter((n) => n.origin === "authored" && n.componentType === "claim").length >= 2;
+    storeNodes.filter(
+      (n) => n.origin === "authored" && n.componentType === "claim" && n.text.trim(),
+    ).length >= 2;
 
   const runningClaimPillIds = useMemo(() => runningClaimIds(storeResults), [storeResults]);
   const claimStats = useMemo(() => latestClaimStats(storeResults), [storeResults]);
@@ -418,7 +290,7 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
   );
 
   const handleRunEvidence = useCallback(
-    (id: string, position?: { x: number; y: number }) => {
+    (id: string) => {
       const node = useWorkspaceStore
         .getState()
         .workspaces[corpusId]?.nodes.find((n) => n.id === id);
@@ -431,14 +303,13 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
         authoredClaims: [{ id: node.id, text: node.text }],
         pillIds: [node.id],
         materializeChain: true,
-        position,
       });
     },
     [requestOperation, corpusId],
   );
 
   const handleRunImpact = useCallback(
-    (id: string, position?: { x: number; y: number }) => {
+    (id: string) => {
       const node = useWorkspaceStore
         .getState()
         .workspaces[corpusId]?.nodes.find((n) => n.id === id);
@@ -450,7 +321,6 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
         argumentIds: [],
         authoredClaims: [{ id: node.id, text: node.text }],
         pillIds: [node.id],
-        position,
       });
     },
     [requestOperation, corpusId],
@@ -505,7 +375,7 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
           position: { x: n.x, y: n.y },
           selected,
           data: {
-            label: labels.get(n.id) ?? "H",
+            label: labels.get(n.id) ?? "C",
             text: n.text,
             weighable,
             running: runningClaimPillIds.has(n.id),
@@ -584,9 +454,10 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
     ],
   );
 
-  const handlePayloadChange = useCallback(
-    (id: string, payload: OperationResultPayload) => curateResult(corpusId, id, payload),
-    [curateResult, corpusId],
+  const setStance = useWorkspaceStore((s) => s.setStance);
+  const handleSetStance = useCallback(
+    (target: StanceTarget, stance: EvidenceStance) => setStance(corpusId, target, stance),
+    [setStance, corpusId],
   );
 
   const buildResult = useCallback(
@@ -609,10 +480,10 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
         citationMap: r.citationMap,
         corpusId,
         onRemove: handleRemoveResult,
-        onPayloadChange: handlePayloadChange,
+        onSetStance: handleSetStance,
       },
     }),
-    [corpusId, handleRemoveResult, handlePayloadChange],
+    [corpusId, handleRemoveResult, handleSetStance],
   );
 
   const lens = useLensStore((s) => s.lens);
@@ -790,7 +661,17 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
   const [nodes, setNodes] = useState<CanvasNode[]>(() => buildAll(new Map()));
 
   useEffect(() => {
-    setNodes((prev) => buildAll(new Map(prev.map((p) => [p.id, Boolean(p.selected)]))));
+    setNodes((prev) => {
+      const live = new Map(prev.map((p) => [p.id, p]));
+      return buildAll(new Map(prev.map((p) => [p.id, Boolean(p.selected)]))).map((node) => {
+        const current = live.get(node.id);
+        if (!current) return node;
+        const { measured, dragging } = current;
+        return dragging
+          ? { ...node, measured, dragging, position: current.position }
+          : { ...node, measured };
+      });
+    });
   }, [buildAll]);
 
   const animationRef = useRef<number | null>(null);
@@ -887,270 +768,39 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
     expandRequestRef.current = handleExpandCollapsed;
   }, [handleExpandCollapsed]);
 
-  const onNodesChange = useCallback((changes: NodeChange<CanvasNode>[]) => {
-    setNodes((nds) => applyNodeChanges(changes, nds));
-  }, []);
-
-  const [balanceMode, setBalanceMode] = useState(false);
-  const [balanceDragging, setBalanceDragging] = useState(false);
-  const [balanceActive, setBalanceActive] = useState<BalanceHit | null>(null);
-  const [balanceFlash, setBalanceFlash] = useState<BalanceFlash | null>(null);
-  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const claimCenters = useMemo<BalanceOverlayCenter[]>(() => {
-    if (!balanceMode) return [];
-    const centers: BalanceOverlayCenter[] = [];
-    for (const n of nodes) {
-      if (n.type !== "authoredClaim") continue;
-      const stat = claimStats.get(n.id);
-      if (!stat) continue;
-      const w = n.measured?.width ?? 248;
-      const h = n.measured?.height ?? 120;
-      centers.push({
-        claimId: n.id,
-        x: n.position.x + w / 2,
-        y: n.position.y + h / 2,
-        halfHeight: h / 2,
-        supportCount: stat.supportCount,
-        attackCount: stat.attackCount,
-      });
-    }
-    return centers;
-  }, [balanceMode, nodes, claimStats]);
-
-  const balanceCentersForResolve = useMemo(
-    () =>
-      claimCenters.map((c) => ({ claimId: c.claimId, x: c.x, y: c.y, halfHeight: c.halfHeight })),
-    [claimCenters],
+  const persistPosition = useCallback(
+    (id: string, { x, y }: Point) => {
+      const groupId = groupIdFromNode(id);
+      const argumentId = argumentIdFromNode(id);
+      if (groupId) moveThemeNode(corpusId, groupId, x, y);
+      else if (argumentId) moveCollapsedArgument(corpusId, argumentId, x, y);
+      else if (storeResults.some((r) => r.id === id)) moveResult(corpusId, id, x, y);
+      else moveNode(corpusId, id, x, y);
+    },
+    [corpusId, storeResults, moveThemeNode, moveCollapsedArgument, moveResult, moveNode],
   );
 
-  const balanceDockZones = useMemo(() => {
-    const zones = new Map<string, "support" | "oppose">();
-    if (!balanceMode) return zones;
-    const centers = storeNodes
-      .filter((n) => n.origin === "authored" && n.componentType === "claim" && claimStats.has(n.id))
-      .map((n) => ({ claimId: n.id, x: n.x + 124, y: n.y + 60, halfHeight: 60 }));
-    if (centers.length === 0) return zones;
-    for (const n of storeNodes) {
-      if (n.origin === "authored" || !BALANCEABLE_EVIDENCE_TYPES.has(n.componentType)) continue;
-      const hit = resolveDrop({ x: n.x + 92, y: n.y + DOCK_SLOT_H / 2 }, centers);
-      if (hit && hit.zone !== "neutral") {
-        zones.set(n.id, hit.zone === "support" ? "support" : "oppose");
-      }
-    }
-    return zones;
-  }, [balanceMode, storeNodes, claimStats]);
-
-  const isBalanceableNode = useCallback(
-    (node: CanvasNode): node is ToulminPillNode =>
-      node.type === "toulminPill" && BALANCEABLE_EVIDENCE_TYPES.has(node.data.componentType),
-    [],
-  );
-
-  const tidyDrawers = useCallback(
-    (forced?: { nodeId: string; claimId: string; zone: "support" | "oppose" }) => {
-      const ws = useWorkspaceStore.getState().workspaces[corpusId];
-      if (!ws) return;
-      const stats = latestClaimStats(ws.results);
-      const centers = ws.nodes
-        .filter((n) => n.origin === "authored" && n.componentType === "claim" && stats.has(n.id))
-        .map((n) => ({ claimId: n.id, x: n.x + 124, y: n.y + 60, halfHeight: 60 }));
-      if (centers.length === 0) return;
-      const groups = new Map<string, string[]>();
-      for (const n of ws.nodes) {
-        if (n.origin === "authored" || !BALANCEABLE_EVIDENCE_TYPES.has(n.componentType)) continue;
-        let claimId: string | null = null;
-        let zone: "support" | "oppose" | null = null;
-        if (forced && forced.nodeId === n.id) {
-          claimId = forced.claimId;
-          zone = forced.zone;
-        } else {
-          const hit = resolveDrop({ x: n.x + 92, y: n.y + DOCK_SLOT_H / 2 }, centers);
-          if (hit && hit.zone !== "neutral") {
-            claimId = hit.claimId;
-            zone = hit.zone;
-          }
+  const onNodesChange = useCallback(
+    (changes: NodeChange<CanvasNode>[]) => {
+      setNodes((nds) => applyNodeChanges(changes, nds));
+      for (const change of changes) {
+        if (change.type === "position" && change.position && !change.dragging) {
+          persistPosition(change.id, change.position);
         }
-        if (!claimId || !zone) continue;
-        const key = `${claimId}|${zone}`;
-        const list = groups.get(key) ?? [];
-        list.push(n.id);
-        groups.set(key, list);
-      }
-      const perRow = Math.max(
-        1,
-        Math.floor((2 * DRAWER_HALF_WIDTH + DOCK_GAP_X) / (DOCK_SLOT_W + DOCK_GAP_X)),
-      );
-      const centerById = new Map(centers.map((c) => [c.claimId, c]));
-      for (const [key, ids] of groups) {
-        const [claimId, zone] = key.split("|");
-        const center = centerById.get(claimId);
-        if (!center) continue;
-        const mouth = center.halfHeight + DRAWER_GAP;
-        const dir = zone === "support" ? -1 : 1;
-        ids.forEach((id, i) => {
-          const row = Math.floor(i / perRow);
-          const col = i % perRow;
-          const rowCount = Math.min(perRow, ids.length - row * perRow);
-          const rowWidth = rowCount * DOCK_SLOT_W + (rowCount - 1) * DOCK_GAP_X;
-          const x = center.x - rowWidth / 2 + col * (DOCK_SLOT_W + DOCK_GAP_X);
-          const yCenter =
-            center.y +
-            dir * (mouth + DOCK_BAR_CLEARANCE + DOCK_SLOT_H / 2 + row * (DOCK_SLOT_H + DOCK_GAP_Y));
-          moveNode(corpusId, id, x, yCenter - DOCK_SLOT_H / 2);
-        });
       }
     },
-    [corpusId, moveNode],
+    [persistPosition],
   );
 
-  const dropPoint = useCallback((node: CanvasNode) => {
-    const w = node.measured?.width ?? 204;
-    const h = node.measured?.height ?? 80;
-    return { x: node.position.x + w / 2, y: node.position.y + h / 2 };
-  }, []);
-
-  const commitBalance = useCallback(
-    async (node: BalanceNode, action: BalanceAction) => {
-      const assigned = action.kind === "assign" ? action : null;
-      const beforeStat = assigned
-        ? latestClaimStats(useWorkspaceStore.getState().workspaces[corpusId]?.results ?? []).get(
-            assigned.claimId,
-          )
-        : undefined;
-      const beforeMargin = beforeStat ? beforeStat.supportCount - beforeStat.attackCount : 0;
-      const results = useWorkspaceStore.getState().workspaces[corpusId]?.results ?? [];
-      let flashTally: { supportCount: number; attackCount: number } | null = null;
-      for (const result of results) {
-        const payload = result.payload;
-        if (!payload) continue;
-        if (payload.type !== "evidence" && payload.type !== "weigh") continue;
-        const { payload: curated, changed } = balanceResultPayload(
-          payload,
-          node,
-          assigned?.claimId ?? null,
-          assigned?.stance ?? "neutral",
-        );
-        if (!changed || (curated.type !== "evidence" && curated.type !== "weigh")) continue;
-        try {
-          const hypotheses =
-            curated.type === "evidence"
-              ? [{ id: curated.hypothesis.id, text: curated.hypothesis.text }]
-              : curated.hypotheses.map((h) => ({ id: h.id, text: h.text }));
-          const pieces =
-            curated.type === "evidence"
-              ? new Map([[curated.hypothesis.id, allPieces(curated)]])
-              : new Map(curated.hypotheses.map((h) => [h.id, allPieces(h)] as const));
-          const res = await reweighHypotheses(corpusId, buildReweighBody(hypotheses, pieces));
-          const next =
-            curated.type === "evidence"
-              ? applyReweighToEvidence(
-                  curated,
-                  res.hypotheses.find((h) => h.id === curated.hypothesis.id) ?? res.hypotheses[0],
-                )
-              : applyReweighToWeigh(curated, res.hypotheses);
-          if (next) curateResult(corpusId, result.id, next);
-          const hyp = assigned ? res.hypotheses.find((h) => h.id === assigned.claimId) : undefined;
-          if (hyp) flashTally = { supportCount: hyp.support_count, attackCount: hyp.attack_count };
-        } catch {}
-      }
-      if (assigned && flashTally !== null) {
-        const margin = flashTally.supportCount - flashTally.attackCount;
-        setBalanceFlash({
-          claimId: assigned.claimId,
-          supportCount: flashTally.supportCount,
-          attackCount: flashTally.attackCount,
-          delta: margin - beforeMargin,
-        });
-        if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-        flashTimerRef.current = setTimeout(() => setBalanceFlash(null), 2400);
-      }
-    },
-    [corpusId, curateResult],
-  );
-
-  const balanceDragFromBasinRef = useRef(false);
-
-  useEffect(
-    () => () => {
-      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    },
-    [],
-  );
-
-  const onNodeDragStart = useCallback(
-    (_: unknown, node: CanvasNode) => {
-      if (balanceMode && isBalanceableNode(node)) {
-        balanceDragFromBasinRef.current =
-          resolveDrop(dropPoint(node), balanceCentersForResolve) !== null;
-        setBalanceDragging(true);
-      }
-    },
-    [balanceMode, isBalanceableNode, dropPoint, balanceCentersForResolve],
-  );
-
-  const onNodeDrag = useCallback(
-    (_: unknown, node: CanvasNode) => {
-      if (!balanceMode || !isBalanceableNode(node)) return;
-      setBalanceActive(resolveDrop(dropPoint(node), balanceCentersForResolve));
-    },
-    [balanceMode, isBalanceableNode, dropPoint, balanceCentersForResolve],
-  );
-
-  const onNodeDragStop = useCallback(
-    (_: unknown, node: CanvasNode) => {
-      if (balanceMode && isBalanceableNode(node)) {
-        const hit = resolveDrop(dropPoint(node), balanceCentersForResolve);
-        const action = resolveAction(hit, balanceDragFromBasinRef.current);
-        if (action)
-          void commitBalance(
-            {
-              argumentId: node.data.argumentId,
-              componentId: node.data.componentId,
-              componentType: node.data.componentType,
-              text: node.data.text,
-            },
-            action,
-          );
-        if (action?.kind === "assign" && hit && hit.zone !== "neutral") {
-          tidyDrawers({
-            nodeId: node.id,
-            claimId: hit.claimId,
-            zone: hit.zone === "support" ? "support" : "oppose",
-          });
-        } else {
-          moveNode(corpusId, node.id, node.position.x, node.position.y);
-          tidyDrawers();
-        }
-        setBalanceActive(null);
-        setBalanceDragging(false);
-        balanceDragFromBasinRef.current = false;
-        return;
-      }
-      if (node.type === "resultNode") {
-        moveResult(corpusId, node.id, node.position.x, node.position.y);
-      } else if (node.type === "themeNode") {
-        moveThemeNode(corpusId, node.data.groupId, node.position.x, node.position.y);
-      } else if (node.type === "argumentNode") {
-        moveCollapsedArgument(corpusId, node.data.argumentId, node.position.x, node.position.y);
-      } else {
-        moveNode(corpusId, node.id, node.position.x, node.position.y);
-      }
-    },
-    [
-      moveNode,
-      moveResult,
-      moveThemeNode,
-      moveCollapsedArgument,
-      corpusId,
-      balanceMode,
-      isBalanceableNode,
-      dropPoint,
-      balanceCentersForResolve,
-      commitBalance,
-      tidyDrawers,
-    ],
-  );
+  const {
+    balanceMode,
+    toggleBalance,
+    balanceOverlay,
+    balanceDockZones,
+    onNodeDragStart,
+    onNodeDrag,
+    onNodeDragStop,
+  } = useBalanceMode(corpusId, nodes, storeNodes, claimStats);
 
   const [lensResultId, setLensResultId] = useState<string | null>(null);
   const setLens = useLensStore((s) => s.setLens);
@@ -1202,13 +852,9 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
         ]),
       ];
       selectArguments(argumentIds);
-      setSelectedComponentIds(
-        pills
-          .map((n) => storeNodes.find((s) => s.id === n.id)?.componentId)
-          .filter((id): id is string => Boolean(id)),
-      );
+      setSelectedComponentIds(pills.map((n) => n.data.componentId));
     },
-    [selectArguments, setSelectedComponentIds, clearSelection, storeNodes, setLens],
+    [selectArguments, setSelectedComponentIds, clearSelection, setLens],
   );
 
   const onNodeDoubleClick = useCallback(
@@ -1301,146 +947,19 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
     [graph, storeNodes, storeResults, manualEdges, themeNodeIds, foldedNodeRemap],
   );
 
-  const resolveCanvasId = useCallback(
-    (nodeId: string): string => {
-      const argumentId = argumentIdFromNode(nodeId);
-      if (!argumentId) return nodeId;
-      const members = storeNodes.filter(
-        (n) => n.origin !== "authored" && n.argumentId === argumentId,
-      );
-      const claim = members.find((m) => m.componentType === "claim");
-      return (claim ?? members[0])?.id ?? nodeId;
-    },
-    [storeNodes],
-  );
-
-  const endpointType = useCallback(
-    (nodeId: string): NodeKind | null => {
-      if (groupIdFromNode(nodeId)) return "theme";
-      return storeNodes.find((n) => n.id === resolveCanvasId(nodeId))?.componentType ?? null;
-    },
-    [storeNodes, resolveCanvasId],
-  );
-
-  const onConnect = useCallback(
-    (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
-      const source = resolveCanvasId(connection.source);
-      const target = resolveCanvasId(connection.target);
-      if (source === target) return;
-      const sourceType = endpointType(source);
-      const targetType = endpointType(target);
-      if (!sourceType || !targetType) return;
-      const relation = inferRelation(sourceType, targetType);
-      if (!relation) return;
-      connectNodes(corpusId, source, target, relation);
-    },
-    [resolveCanvasId, endpointType, connectNodes, corpusId],
-  );
-
-  const isValidConnection = useCallback(
-    (connection: Connection | WorkspaceFlowEdge) => {
-      if (!connection.source || !connection.target) return false;
-      const source = resolveCanvasId(connection.source);
-      const target = resolveCanvasId(connection.target);
-      if (source === target) return false;
-      const sourceType = endpointType(source);
-      const targetType = endpointType(target);
-      if (!sourceType || !targetType) return false;
-      return inferRelation(sourceType, targetType) !== null;
-    },
-    [resolveCanvasId, endpointType],
-  );
-
-  const [dropMenu, setDropMenu] = useState<{
-    sourceId: string;
-    preferOutgoing: boolean;
-    x: number;
-    y: number;
-    position: { x: number; y: number };
-  } | null>(null);
-
-  const onConnectEnd = useCallback<OnConnectEnd>(
-    (event, connectionState) => {
-      if (!connectionState.fromNode || !connectionState.fromHandle || connectionState.toHandle)
-        return;
-      const sourceId = resolveCanvasId(connectionState.fromNode.id);
-      if (!endpointType(sourceId)) return;
-      const { clientX, clientY } = "changedTouches" in event ? event.changedTouches[0] : event;
-      setDropMenu({
-        sourceId,
-        preferOutgoing: connectionState.fromHandle.type === "source",
-        x: clientX,
-        y: clientY,
-        position: screenToFlowPosition({ x: clientX, y: clientY }),
-      });
-    },
-    [screenToFlowPosition, resolveCanvasId, endpointType],
-  );
-
-  const dropMenuState = useMemo(() => {
-    if (!dropMenu) return null;
-    const kind = endpointType(dropMenu.sourceId);
-    if (!kind) return null;
-    const node = storeNodes.find((n) => n.id === dropMenu.sourceId);
-    return {
-      kind,
-      authorOptions: dropAuthorOptions(kind, dropMenu.preferOutgoing),
-      corpusOptions: node
-        ? dropCorpusOptions(
-            node.componentId,
-            graph?.nodes ?? [],
-            graph?.edges ?? [],
-            new Set(storeNodes.map((n) => n.componentId)),
-          )
-        : [],
-    };
-  }, [dropMenu, endpointType, storeNodes, graph]);
-
-  const handleDropAuthor = useCallback(
-    (option: DropAuthorOption) => {
-      if (!dropMenu) return;
-      const id = addAuthored(corpusId, option.def.kind, "", dropMenu.position);
-      if (option.incoming) connectNodes(corpusId, id, dropMenu.sourceId, option.relation);
-      else connectNodes(corpusId, dropMenu.sourceId, id, option.relation);
-    },
-    [dropMenu, addAuthored, connectNodes, corpusId],
-  );
-
-  const handleDropMaterialize = useCallback(
-    (option: DropCorpusOption) => {
-      if (!dropMenu) return;
-      const { component } = option;
-      addComponentAt(
-        corpusId,
-        {
-          componentId: component.id,
-          argumentId: component.argument_id,
-          componentType: component.component_type,
-          text: component.text,
-        },
-        dropMenu.position,
-      );
-    },
-    [dropMenu, corpusId],
-  );
-
-  const [edgeMenu, setEdgeMenu] = useState<{ id: string; x: number; y: number } | null>(null);
-
-  const onEdgeContextMenu = useCallback((event: React.MouseEvent, edge: WorkspaceFlowEdge) => {
-    if (edge.data?.kind !== "authored" || !edge.data.manualEdgeId) return;
-    event.preventDefault();
-    setEdgeMenu({ id: edge.data.manualEdgeId, x: event.clientX, y: event.clientY });
-  }, []);
-
-  const edgeMenuState = useMemo(() => {
-    const edge = manualEdges.find((e) => e.id === edgeMenu?.id);
-    if (!edge) return null;
-    const sourceKind = endpointType(edge.source);
-    const targetKind = endpointType(edge.target);
-    if (!sourceKind || !targetKind) return null;
-    return { relation: edge.relation, relations: admissibleRelations(sourceKind, targetKind) };
-  }, [manualEdges, edgeMenu, endpointType]);
+  const {
+    resolveCanvasId,
+    onConnect,
+    onConnectEnd,
+    isValidConnection,
+    onEdgeContextMenu,
+    dropMenu,
+    closeDropMenu,
+    handleDropAuthor,
+    handleDropMaterialize,
+    edgeMenu,
+    closeEdgeMenu,
+  } = useConnections(corpusId, storeNodes, manualEdges, graph);
 
   const selectedPills = useMemo(
     () =>
@@ -1497,230 +1016,18 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
     return foldableNodes(storeNodes, argumentId, sharedComponents).length;
   }, [contextMenu, menuSiblings, collapsedArguments, storeNodes, sharedComponents]);
 
-  const controllers = useRef(new Map<string, AbortController>());
-  useEffect(() => {
-    const active = controllers.current;
-    return () => {
-      for (const controller of active.values()) controller.abort();
-    };
-  }, []);
-
-  const materializeChains = useCallback(
-    (claimPillIds: string[], payload: OperationResultPayload, resultId: string) => {
-      if (payload.type !== "evidence" && payload.type !== "weigh") return;
-      const resolveComponent = buildComponentResolver(graph?.nodes ?? []);
-      const focusIds = [...claimPillIds, resultId];
-      for (const claimPillId of claimPillIds) {
-        const store = useWorkspaceStore.getState();
-        const nodes = store.workspaces[corpusId]?.nodes ?? [];
-        const claim = nodes.find((n) => n.id === claimPillId);
-        if (!claim) continue;
-        const selection = selectChainPieces(payload, claim.id);
-        if (!selection) continue;
-        const inputs = buildChainInputs(
-          selection,
-          { x: claim.x, y: claim.y },
-          resolveComponent,
-          nodes.filter((n) => n.origin !== "authored"),
-        ).map((input) => ({ ...input, id: input.id ?? crypto.randomUUID() }));
-        if (inputs.length > 0) {
-          store.addNodes(corpusId, inputs);
-          focusIds.push(...inputs.map((input) => input.id));
-        }
-      }
-      window.setTimeout(() => {
-        fitView({
-          nodes: focusIds.map((id) => ({ id })),
-          padding: 0.25,
-          maxZoom: 1,
-          duration: 500,
-        });
-      }, 80);
-    },
-    [corpusId, graph, fitView],
+  const selectedArgumentIds = useMemo(
+    () => [...new Set(selectedPills.map((p) => p.data.argumentId))],
+    [selectedPills],
   );
-
-  const runOperation = useCallback(
-    async (
-      operationType: OperationType,
-      label: string,
-      hint: string | undefined,
-      argumentIds: string[],
-      pillIds?: string[],
-      authoredClaims?: { id: string; text: string }[],
-      materializeChain?: boolean,
-      position?: { x: number; y: number },
-    ) => {
-      if (argumentIds.length === 0 && !authoredClaims?.length && operationType !== "inquire")
-        return;
-
-      const themePositions = themeNodes.map((t) => ({
-        id: themeNodeId(t.groupId),
-        x: t.x,
-        y: t.y,
-      }));
-      const collapsedByArgument = new Map(collapsedArguments.map((c) => [c.argumentId, c]));
-      const visiblePosition = (n: WorkspaceNode): { x: number; y: number } => {
-        const entry = foldedNodeRemap.has(n.id) ? collapsedByArgument.get(n.argumentId) : undefined;
-        return entry ? { x: entry.x, y: entry.y } : { x: n.x, y: n.y };
-      };
-      const related: { x: number; y: number }[] = pillIds?.length
-        ? [
-            ...storeNodes.filter((n) => pillIds.includes(n.id)).map(visiblePosition),
-            ...themePositions.filter((t) => pillIds.includes(t.id)),
-          ]
-        : storeNodes.filter((n) => argumentIds.includes(n.argumentId)).map(visiblePosition);
-      const { x, y } = placeResultNode(
-        position ?? {
-          x: related.length ? Math.max(...related.map((n) => n.x)) + 280 : 340,
-          y: related.length ? Math.min(...related.map((n) => n.y)) : 60,
-        },
-        storeResults,
-      );
-
-      const id = addResult(corpusId, {
-        operation: operationType,
-        label,
-        argumentIds,
-        sourcePillIds: pillIds ?? null,
-        citationMap: {},
-        payload: null,
-        text: "",
-        status: "running",
-        reasoning: [],
-        matchSignature: matchSignature({ nodes: storeNodes, groups, assessments }, argumentIds),
-        x,
-        y,
-      });
-
-      const controller = new AbortController();
-      controllers.current.set(id, controller);
-      const query = authoredClaims?.length
-        ? authoredClaims.length === 1
-          ? `${label} for: "${authoredClaims[0].text}"`
-          : `${label} (${authoredClaims.length} claims)`
-        : hint
-          ? `${label}: ${hint}`
-          : `${label} (${argumentIds.length} argument${argumentIds.length !== 1 ? "s" : ""})`;
-
-      let text = "";
-      let payload: OperationResultPayload | null = null;
-      const reasoning: string[] = [];
-      let flushTimer: number | null = null;
-      const flushStream = () => {
-        flushTimer = null;
-        updateResult(corpusId, id, { text, reasoning: [...reasoning] });
-      };
-      const scheduleFlush = () => {
-        if (flushTimer === null) flushTimer = window.setTimeout(flushStream, STREAM_FLUSH_MS);
-      };
-      const settleStream = () => {
-        if (flushTimer !== null) {
-          clearTimeout(flushTimer);
-          flushStream();
-        }
-      };
-
-      try {
-        const gen = streamAgent(
-          corpusId,
-          {
-            messages: [{ role: "user", content: query }],
-            selected_argument_ids: argumentIds,
-            authored_claims: authoredClaims,
-            semantic_groups: groups.map((g) => ({
-              label: g.label,
-              argument_ids: g.argumentIds,
-            })),
-            operation: operationType,
-            hint: hint ?? undefined,
-            use_case: corpus?.context?.use_case ?? "science",
-          },
-          controller.signal,
-        );
-        for await (const event of gen) {
-          if (controller.signal.aborted) break;
-          if (event.type === "reasoning") {
-            reasoning.push(event.data.text);
-            scheduleFlush();
-          } else if (event.type === "citation_map") {
-            const map: Record<string, CitationHandle> = {};
-            for (const h of event.data.handles) map[h.handle] = h;
-            updateResult(corpusId, id, { citationMap: map });
-          } else if (event.type === "operation.result") {
-            payload = event.data.payload;
-            updateResult(corpusId, id, { payload });
-
-            if (materializeChain && pillIds?.length) {
-              materializeChains(pillIds, payload, id);
-            }
-
-            const lens = lensFromPayload(id, label, payload);
-            if (lens) {
-              setLensResultId(id);
-              useLensStore.getState().setLens(lens);
-            }
-          } else if (event.type === "message.delta") {
-            text += event.data.delta;
-            scheduleFlush();
-          } else if (event.type === "agent.done") {
-            settleStream();
-            updateResult(corpusId, id, {
-              status: event.data.exit_reason === "error" ? "error" : "done",
-            });
-          } else if (event.type === "error") {
-            settleStream();
-            updateResult(corpusId, id, { status: "error" });
-          }
-        }
-      } catch (err) {
-        if (!(err instanceof Error && err.name === "AbortError")) {
-          updateResult(corpusId, id, { status: "error" });
-        }
-      } finally {
-        controllers.current.delete(id);
-        const current = useWorkspaceStore
-          .getState()
-          .workspaces[corpusId]?.results.find((r) => r.id === id);
-        if (current?.status === "running") updateResult(corpusId, id, { status: "done" });
-      }
-    },
-    [
-      storeNodes,
-      storeResults,
-      themeNodes,
-      collapsedArguments,
-      foldedNodeRemap,
-      groups,
-      assessments,
-      addResult,
-      updateResult,
-      corpusId,
-      corpus,
-      materializeChains,
-    ],
-  );
-
-  useEffect(() => {
-    if (!operationRequest) return;
-    const request = operationRequest;
-    dequeueOperation();
-    if (request.corpusId !== corpusId) return;
-    const argumentIds =
-      request.operationType === "inquire" && request.argumentIds.length === 0
-        ? [...new Set(selectedPills.map((p) => p.data.argumentId))]
-        : request.argumentIds;
-    runOperation(
-      request.operationType,
-      request.label,
-      request.hint,
-      argumentIds,
-      request.pillIds,
-      request.authoredClaims,
-      request.materializeChain,
-      request.position,
-    );
-  }, [operationRequest, corpusId, dequeueOperation, runOperation, selectedPills]);
+  const runOperation = useOperationRunner({
+    corpusId,
+    graph,
+    useCase: corpus?.context?.use_case ?? "science",
+    storeResults,
+    selectedArgumentIds,
+    onStanceResult: setLensResultId,
+  });
 
   const isEmpty = storeNodes.length === 0 && storeResults.length === 0 && themeNodes.length === 0;
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -1739,23 +1046,10 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
     );
     if (layout.size === 0) return;
     animateNodePositions(layout, 450, () => {
-      const store = useWorkspaceStore.getState();
-      for (const node of nodes) {
-        const position = layout.get(node.id);
-        if (!position) continue;
-        if (node.type === "resultNode") {
-          store.moveResult(corpusId, node.id, position.x, position.y);
-        } else if (node.type === "themeNode") {
-          store.moveThemeNode(corpusId, node.data.groupId, position.x, position.y);
-        } else if (node.type === "argumentNode") {
-          store.moveCollapsedArgument(corpusId, node.data.argumentId, position.x, position.y);
-        } else {
-          store.moveNode(corpusId, node.id, position.x, position.y);
-        }
-      }
+      for (const [id, position] of layout) persistPosition(id, position);
     });
     window.setTimeout(() => fitView({ padding: 0.25, maxZoom: 1, duration: 500 }), 470);
-  }, [nodes, edges, animateNodePositions, corpusId, fitView]);
+  }, [nodes, edges, animateNodePositions, persistPosition, fitView]);
 
   const displayNodes = useMemo(() => {
     if (balanceDockZones.size === 0) return nodes;
@@ -1817,14 +1111,7 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
               size={1}
               color="var(--color-border)"
             />
-            {balanceMode && (
-              <BalanceOverlay
-                centers={claimCenters}
-                active={balanceActive}
-                dragging={balanceDragging}
-                flash={balanceFlash}
-              />
-            )}
+            {balanceMode && <BalanceOverlay {...balanceOverlay} />}
             <MiniMap
               position="bottom-right"
               pannable
@@ -1861,7 +1148,7 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
                 onClear={() => clear(corpusId)}
                 onRelayout={handleRelayout}
                 balanceMode={balanceMode}
-                onToggleBalance={() => setBalanceMode((v) => !v)}
+                onToggleBalance={toggleBalance}
                 wrapperRef={wrapperRef}
               />
             </Panel>
@@ -1906,13 +1193,12 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
             onRemoveResult={handleRemoveResult}
             onRunOperation={(op: OperationDef) => {
               if (!menuTarget) return;
-              runOperation(
-                op.type,
-                op.label,
-                undefined,
-                menuTarget.argumentIds,
-                menuTarget.pillIds,
-              );
+              void runOperation({
+                operationType: op.type,
+                label: op.label,
+                argumentIds: menuTarget.argumentIds,
+                pillIds: menuTarget.pillIds,
+              });
             }}
             onRunEvidence={handleRunEvidence}
             onRunImpact={handleRunImpact}
@@ -1947,26 +1233,26 @@ function WorkspaceCanvasInner({ corpusId }: Props) {
           />
         )}
 
-        {dropMenu && dropMenuState && (
+        {dropMenu && (
           <EdgeDropMenu
             x={dropMenu.x}
             y={dropMenu.y}
-            sourceLabel={dropMenuState.kind}
-            authorOptions={dropMenuState.authorOptions}
-            corpusOptions={dropMenuState.corpusOptions}
+            sourceLabel={dropMenu.kind}
+            authorOptions={dropMenu.authorOptions}
+            corpusOptions={dropMenu.corpusOptions}
             onAuthor={handleDropAuthor}
             onMaterialize={handleDropMaterialize}
-            onClose={() => setDropMenu(null)}
+            onClose={closeDropMenu}
           />
         )}
 
-        {edgeMenu && edgeMenuState && (
+        {edgeMenu && (
           <WorkspaceEdgeMenu
             x={edgeMenu.x}
             y={edgeMenu.y}
-            relation={edgeMenuState.relation}
-            relations={edgeMenuState.relations}
-            onClose={() => setEdgeMenu(null)}
+            relation={edgeMenu.relation}
+            relations={edgeMenu.relations}
+            onClose={closeEdgeMenu}
             onSetRelation={(relation) => setEdgeRelation(corpusId, edgeMenu.id, relation)}
             onDelete={() => removeEdge(corpusId, edgeMenu.id)}
           />

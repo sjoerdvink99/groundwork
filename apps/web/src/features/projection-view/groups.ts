@@ -43,7 +43,6 @@ export interface PanelGroupView {
   id: string;
   label: string;
   members: ProjectedNode[];
-  memberIds: Set<string>;
 }
 
 export function groupsForPanel(
@@ -64,7 +63,6 @@ export function groupsForPanel(
       id: group.id,
       label: group.label,
       members,
-      memberIds: new Set(members.map((n) => n.id)),
     });
   }
   return views;

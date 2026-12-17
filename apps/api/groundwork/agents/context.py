@@ -4,7 +4,6 @@ from uuid import UUID
 from groundwork_shared.enums import OperationType, UseCase
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from groundwork.domain.agent import AgentRequest
 from groundwork.repositories.embedding import EmbeddingRepository
 
 
@@ -42,7 +41,6 @@ class OperationContext:
 
 @dataclass
 class AgentContext:
-    request: AgentRequest
     query: str
     use_case: UseCase
     operation: OperationType | None

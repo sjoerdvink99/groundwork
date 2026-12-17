@@ -18,15 +18,8 @@ from groundwork.agents.hypothesis import (
     _theme_by_argument,
     _theme_contributions,
     _weigh_context,
-    reweigh,
 )
 from groundwork.agents.stance import StanceJudgment
-from groundwork.domain.hypothesis import (
-    ReweighEvidence,
-    ReweighHypothesis,
-    ReweighRequest,
-    StanceInput,
-)
 from groundwork.domain.search import ComponentHit
 from groundwork.repositories.embedding import EmbeddingRepository
 from groundwork.repositories.models import ArgumentModel
@@ -38,9 +31,12 @@ def _model(**kwargs: object) -> ArgumentModel:
     return cast(ArgumentModel, SimpleNamespace(**kwargs))
 
 
-def _argument(text: str, grounds: list[str] | None = None) -> ArgumentModel:
+def _argument(
+    text: str, grounds: list[str] | None = None, document_id: uuid.UUID | None = None
+) -> ArgumentModel:
     return _model(
         id=uuid.uuid4(),
+        document_id=document_id or uuid.uuid4(),
         segment=SimpleNamespace(text=text),
         claims=[SimpleNamespace(id=uuid.uuid4(), text=text, claim_type="empirical")],
         qualifiers=[],
@@ -181,37 +177,6 @@ def test_impact_pieces_carry_stance_and_order_by_confidence():
     assert [p["stance"] for p in pieces] == ["support", "attack", "neutral"]
     assert _sorted_pieces(pieces, "support")[0]["handle"] == "A1.C"
     assert _sorted_pieces(pieces, "attack")[0]["handle"] == "A2.C"
-
-
-def test_reweigh_flip_changes_tally_and_ranking():
-    a, b = str(uuid.uuid4()), str(uuid.uuid4())
-    request = ReweighRequest(
-        hypotheses=[ReweighHypothesis(id="H1", text="h1"), ReweighHypothesis(id="H2", text="h2")],
-        evidence=[
-            ReweighEvidence(
-                argument_id=a,
-                stances={
-                    "H1": StanceInput(stance="support"),
-                    "H2": StanceInput(stance="attack"),
-                },
-            ),
-            ReweighEvidence(
-                argument_id=b,
-                stances={"H1": StanceInput(stance="support")},
-            ),
-        ],
-    )
-    before = reweigh(request)
-    h1_before = next(h for h in before.hypotheses if h.id == "H1")
-    assert before.ranking[0] == "H1"
-    assert h1_before.support_count == 2
-    assert h1_before.attack_count == 0
-
-    request.evidence[0].stances["H1"].stance = "attack"
-    after = reweigh(request)
-    h1_after = next(h for h in after.hypotheses if h.id == "H1")
-    assert h1_after.support_count == 1
-    assert h1_after.attack_count == 1
 
 
 def _ctx(groups: list[SemanticGroupInput]) -> OperationContext:
@@ -466,3 +431,49 @@ async def test_retrieve_evidence_drops_restatements_of_the_hypothesis(monkeypatc
     assert [c.text for c in components] == [bearing]
     assert [a.id for a in arguments] == [restated.id]
     assert elsewhere.id not in {a.id for a in arguments}
+
+
+async def test_retrieve_evidence_reaches_a_document_the_ranking_buries(monkeypatch):
+    hypothesis_text = "The redesigned drug improves patient outcomes."
+    majority = [
+        _argument(
+            f"the redesigned molecule variant {i} works as intended in the laboratory",
+            grounds=[f"a bench measurement of variant {i} showed the expected effect in mice"],
+            document_id=uuid.uuid4(),
+        )
+        for i in range(8)
+    ]
+    trial = _argument(
+        "the combination does not improve clinical outcomes for the patients who received it",
+        grounds=["responses were less frequent on the combination than on the drug alone"],
+        document_id=uuid.uuid4(),
+    )
+    ranked = [hit for arg in majority for hit in (_claim_of(arg), _grounds_of(arg))]
+    ranked += [_claim_of(trial), _grounds_of(trial)]
+
+    async def fake_search(text, corpus_id, kinds, embedding_repo, search_repo, limit):
+        return ranked
+
+    async def fake_load(ids, ctx):
+        by_id = {arg.id: arg for arg in [*majority, trial]}
+        return [by_id[i] for i in ids if i in by_id]
+
+    monkeypatch.setattr(hypothesis, "component_search", fake_search)
+    monkeypatch.setattr(hypothesis, "load_arguments", fake_load)
+    monkeypatch.setattr(hypothesis, "SearchRepository", lambda session: object())
+
+    ctx = cast(
+        OperationContext,
+        SimpleNamespace(
+            corpus_id=uuid.uuid4(),
+            session=None,
+            embedding_repo=object(),
+            selected_argument_ids=[],
+            semantic_groups=[],
+            grouped_argument_ids=lambda: [],
+        ),
+    )
+
+    _, components = await _retrieve_evidence([hypothesis_text], ctx)
+
+    assert trial.claims[0].id in {c.component_id for c in components}

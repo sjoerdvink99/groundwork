@@ -48,7 +48,6 @@ def test_compare_profiles_builds_structural_and_robustness_profile() -> None:
     assert profiles[0]["robustness"] == "supported"
     assert profiles[0]["grounds_count"] == 2
     assert profiles[0]["rebuttal_count"] == 1
-    # bare argument: only grounds present of the four structural roles
     assert profiles[1]["roles_present"] == 1
     assert profiles[1]["robustness"] is None
 

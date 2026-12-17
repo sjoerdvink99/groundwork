@@ -21,7 +21,7 @@ from sqlalchemy import case, delete, literal, null, select, update
 from sqlalchemy.dialects import postgresql
 
 from groundwork_worker._db import get_session
-from groundwork_worker._qdrant import COMPONENTS_COLLECTION, component_filter, get_qdrant_client
+from groundwork_worker._qdrant import merge_argument_components, scroll_components
 from groundwork_worker.app import celery_app
 from groundwork_worker.config import PipelineConfig
 from groundwork_worker.llm import (
@@ -108,22 +108,7 @@ async def corefer_corpus(
 
 
 async def _candidate_pairs(corpus_id: str, config: PipelineConfig) -> list[_Candidate]:
-    qdrant = get_qdrant_client()
-    points: list = []
-    offset = None
-    while True:
-        batch, next_offset = await qdrant.scroll(
-            collection_name=COMPONENTS_COLLECTION,
-            scroll_filter=component_filter(corpus_id, "claim"),
-            with_vectors=True,
-            with_payload=True,
-            limit=1000,
-            offset=offset,
-        )
-        points.extend(batch)
-        if next_offset is None:
-            break
-        offset = next_offset
+    points = await scroll_components(corpus_id, "claim")
 
     by_document: dict[str, list] = defaultdict(list)
     for point in points:
@@ -211,19 +196,30 @@ async def _merge(candidate: _Candidate) -> None:
         if survivor_claim is None:
             return
 
-        survivor_claim.merged_quotes = list(survivor_claim.merged_quotes) + [
-            anchor
-            for claim in (
+        duplicate_claims = (
+            (
                 await session.execute(
                     select(ClaimModel).where(ClaimModel.argument_id == candidate.duplicate)
                 )
             )
             .scalars()
             .all()
-            if (anchor := _anchor_of(claim))
+        )
+        survivor_claim.merged_quotes = [
+            *survivor_claim.merged_quotes,
+            *(
+                anchor
+                for claim in duplicate_claims
+                for anchor in (_anchor_of(claim), *claim.merged_quotes)
+                if anchor
+            ),
         ]
 
         warrant_id = await _adopt_warrant(session, candidate)
+        retired_warrants = await session.scalars(
+            select(WarrantModel.id).where(WarrantModel.argument_id == candidate.duplicate)
+        )
+        retired = [str(cid) for cid in (*(c.id for c in duplicate_claims), *retired_warrants.all())]
 
         for model in (GroundsModel, QualifierModel):
             await session.execute(
@@ -266,7 +262,10 @@ async def _merge(candidate: _Candidate) -> None:
         await session.execute(delete(ArgumentModel).where(ArgumentModel.id == candidate.duplicate))
         await session.commit()
 
-    await _drop_vectors(candidate.duplicate)
+    try:
+        await merge_argument_components(str(candidate.duplicate), str(candidate.survivor), retired)
+    except Exception:
+        logger.warning("corefer_vector_cleanup_failed", exc_info=True)
 
 
 def _uuid_literal(value: uuid.UUID | None):
@@ -309,20 +308,6 @@ async def _adopt_warrant(session, candidate: _Candidate) -> uuid.UUID | None:
     return adopted
 
 
-async def _drop_vectors(argument_id: uuid.UUID) -> None:
-    from qdrant_client.models import FieldCondition, Filter, MatchValue
-
-    try:
-        await get_qdrant_client().delete(
-            collection_name=COMPONENTS_COLLECTION,
-            points_selector=Filter(
-                must=[FieldCondition(key="argument_id", match=MatchValue(value=str(argument_id)))]
-            ),
-        )
-    except Exception:
-        logger.warning("corefer_vector_cleanup_failed", exc_info=True)
-
-
 async def resolve_backings(corpus_id: str, metrics: RunMetrics | None = None) -> None:
     counter = metrics or RunMetrics(None)
     async with get_session() as session:
@@ -334,12 +319,12 @@ async def resolve_backings(corpus_id: str, metrics: RunMetrics | None = None) ->
         catalogue = [(row[0], _tokens(row[1]), _tokens(row[2])) for row in documents.all()]
 
         result = await session.execute(
-            select(BackingModel)
+            select(BackingModel, ArgumentModel.document_id)
             .join(ArgumentModel, BackingModel.argument_id == ArgumentModel.id)
             .where(ArgumentModel.corpus_id == uuid.UUID(corpus_id))
         )
         resolved = 0
-        for backing in result.scalars().all():
+        for backing, own_document_id in result.all():
             if not backing.source_ref:
                 continue
             reference = _tokens(backing.source_ref)
@@ -349,7 +334,8 @@ async def resolve_backings(corpus_id: str, metrics: RunMetrics | None = None) ->
                 (
                     document_id
                     for document_id, title, filename in catalogue
-                    if (title and reference & title) or (filename and reference & filename)
+                    if document_id != own_document_id
+                    and any(name and name <= reference for name in (title, filename))
                 ),
                 None,
             )

@@ -39,8 +39,31 @@ def _fuse(ranked_lists: list[list[ComponentHit]], limit: int) -> list[ComponentH
         for rank, hit in enumerate(ranked, start=1):
             scores[hit.component_id] = scores.get(hit.component_id, 0.0) + 1.0 / (_RRF_K + rank)
             hits.setdefault(hit.component_id, hit)
-    ordered = sorted(scores, key=lambda cid: scores[cid], reverse=True)
+    ordered = sorted(scores, key=lambda cid: (-scores[cid], cid))
     return [hits[cid] for cid in ordered[:limit]]
+
+
+async def _dense_hits(
+    query: str,
+    corpus_id: UUID,
+    component_types: Sequence[SearchResultKind],
+    repo: EmbeddingRepository,
+    limit: int,
+) -> list[ComponentHit]:
+    vector = await _embed_query(query)
+    for threshold in (settings.agent_vector_search_threshold, 0.0):
+        hits = await repo.search_components(vector, corpus_id, component_types, limit, threshold)
+        if hits:
+            return [
+                ComponentHit(
+                    component_id=UUID(str(hit["id"])),
+                    argument_id=UUID(hit["payload"]["argument_id"]),
+                    component_type=hit["payload"]["component_type"],
+                    text="",
+                )
+                for hit in hits
+            ]
+    return []
 
 
 async def component_search(
@@ -51,45 +74,9 @@ async def component_search(
     search_repo: SearchRepository,
     limit: int = 15,
 ) -> list[ComponentHit]:
-    vector = await _embed_query(query)
-    dense = await embedding_repo.search_components(
-        vector=vector,
-        corpus_id=corpus_id,
-        component_types=list(component_types),
-        limit=limit,
-        score_threshold=settings.agent_vector_search_threshold,
-    )
-    if not dense:
-        dense = await embedding_repo.search_components(
-            vector=vector,
-            corpus_id=corpus_id,
-            component_types=list(component_types),
-            limit=limit,
-            score_threshold=0.0,
-        )
-
-    by_id: dict[UUID, ComponentHit] = {}
-    dense_ranked: list[ComponentHit] = []
-    for hit in dense:
-        payload = hit.get("payload") or {}
-        try:
-            component = ComponentHit(
-                component_id=UUID(str(hit["id"])),
-                argument_id=UUID(payload["argument_id"]),
-                component_type=payload["component_type"],
-                text="",
-            )
-        except (ValueError, KeyError):
-            continue
-        by_id[component.component_id] = component
-        dense_ranked.append(component)
-
+    dense = await _dense_hits(query, corpus_id, component_types, embedding_repo, limit)
     lexical = await search_repo.rank_components(corpus_id, query, component_types, limit)
-    for hit in lexical:
-        by_id.setdefault(hit.component_id, hit)
-
-    fused = _fuse([dense_ranked, lexical], limit)
-    return [by_id[hit.component_id] for hit in fused]
+    return _fuse([dense, lexical], limit)
 
 
 async def semantic_search(
@@ -98,34 +85,5 @@ async def semantic_search(
     embedding_repo: EmbeddingRepository,
     limit: int = 15,
 ) -> list[UUID]:
-    client = get_openai_client()
-    emb = await client.embeddings.create(model=settings.openai_embedding_model, input=query)
-    vector = emb.data[0].embedding
-
-    hits = await embedding_repo.search_similar_claims(
-        vector=vector,
-        corpus_id=corpus_id,
-        limit=limit,
-        score_threshold=settings.agent_vector_search_threshold,
-    )
-    if not hits:
-        hits = await embedding_repo.search_similar_claims(
-            vector=vector,
-            corpus_id=corpus_id,
-            limit=limit,
-            score_threshold=0.0,
-        )
-
-    seen: set[UUID] = set()
-    result: list[UUID] = []
-    for h in hits:
-        if not h.get("payload"):
-            continue
-        try:
-            arg_id = UUID(h["payload"]["argument_id"])
-        except (ValueError, KeyError):
-            continue
-        if arg_id not in seen:
-            seen.add(arg_id)
-            result.append(arg_id)
-    return result
+    hits = await _dense_hits(query, corpus_id, ("claim",), embedding_repo, limit)
+    return list(dict.fromkeys(hit.argument_id for hit in hits))

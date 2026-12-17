@@ -65,9 +65,9 @@ const PANELS: PanelConfig[] = [
 ];
 
 const PANEL_BORDERS: React.CSSProperties[] = [
-  { borderRight: "1px solid rgba(0,0,0,0.06)", borderBottom: "1px solid rgba(0,0,0,0.06)" },
-  { borderBottom: "1px solid rgba(0,0,0,0.06)" },
-  { borderRight: "1px solid rgba(0,0,0,0.06)" },
+  { borderRight: "1px solid var(--color-border)", borderBottom: "1px solid var(--color-border)" },
+  { borderBottom: "1px solid var(--color-border)" },
+  { borderRight: "1px solid var(--color-border)" },
   {},
 ];
 
@@ -517,9 +517,6 @@ export function ProjectionView({ corpusId }: Props) {
       ref={containerRef}
       className="relative grid h-full min-h-0 overflow-hidden"
       style={{ gridTemplateColumns: "1fr 1fr", gridTemplateRows: "1fr 1fr" }}
-      onClick={() => {
-        if (panelBrushesRef.current.size === 0) clearSelection();
-      }}
     >
       {PANELS.map((panel, i) => {
         const space = panel.id as SubstrateSpace;

@@ -45,7 +45,7 @@ function ClaimLine({ claim }: { claim: SummaryClaim }) {
 export function SummaryCard({ payload }: { payload: SummarizePayload }) {
   if (payload.themes.length === 0) {
     return (
-      <Card title="Overview" accent="--color-claim">
+      <Card title="Overview">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           No claims to summarize in the current selection.
         </p>
@@ -53,7 +53,7 @@ export function SummaryCard({ payload }: { payload: SummarizePayload }) {
     );
   }
   return (
-    <Card title="Overview" accent="--color-claim">
+    <Card title="Overview">
       <p className="text-[9px] leading-relaxed text-muted-foreground/70">
         {payload.argument_count} argument{payload.argument_count !== 1 ? "s" : ""} across{" "}
         {payload.themes.length} theme{payload.themes.length !== 1 ? "s" : ""}. Click a claim to
@@ -85,20 +85,8 @@ export function SummaryCard({ payload }: { payload: SummarizePayload }) {
           </span>
           {payload.convergences.map((c, i) => (
             <div key={i} className="flex items-center gap-2">
-              <span className="w-[74px] shrink-0 truncate font-mono text-[9px] text-muted-foreground/70">
+              <span className="truncate font-mono text-[9px] text-muted-foreground/70">
                 {c.handle_a} ↔ {c.handle_b}
-              </span>
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="gw-grow-bar h-full rounded-full bg-muted-foreground/60"
-                  style={{
-                    width: `${Math.round(c.similarity * 100)}%`,
-                    animationDelay: `${i * 45}ms`,
-                  }}
-                />
-              </div>
-              <span className="w-8 shrink-0 text-right text-[9px] tabular-nums text-muted-foreground/60">
-                {Math.round(c.similarity * 100)}%
               </span>
             </div>
           ))}

@@ -1,10 +1,10 @@
 import uuid
 
 from groundwork_shared.entities import CorpusContext
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from groundwork.repositories.models import CorpusModel
+from groundwork.repositories.models import ArgumentModel, CorpusModel, DocumentModel
 
 
 class CorpusRepository:
@@ -47,14 +47,9 @@ class CorpusRepository:
         return list(result.scalars().all())
 
     async def delete(self, corpus_id: uuid.UUID) -> None:
-        corpus = await self.get_by_id(corpus_id)
-        if corpus:
-            await self._session.delete(corpus)
-            await self._session.flush()
+        await self._session.execute(delete(CorpusModel).where(CorpusModel.id == corpus_id))
 
     async def get_with_counts(self, corpus_id: uuid.UUID) -> tuple[CorpusModel, int, int] | None:
-        from groundwork.repositories.models import ArgumentModel, DocumentModel
-
         result = await self._session.execute(
             select(
                 CorpusModel,
@@ -72,8 +67,6 @@ class CorpusRepository:
         return row[0], row[1], row[2]
 
     async def list_all_with_counts(self) -> list[tuple[CorpusModel, int, int]]:
-        from groundwork.repositories.models import ArgumentModel, DocumentModel
-
         result = await self._session.execute(
             select(
                 CorpusModel,

@@ -24,14 +24,12 @@ export interface PanelEncoding {
   x: AttrId;
   y: AttrId;
   color: ColorChannel;
-  filterAttr: AttrId | null;
 }
 
 export const DEFAULT_ENCODING: PanelEncoding = {
   x: "semantic-x",
   y: "semantic-y",
   color: "none",
-  filterAttr: null,
 };
 
 export interface EncodeContext {

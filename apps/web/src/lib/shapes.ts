@@ -150,7 +150,3 @@ export function traceMark(
   });
   ctx.closePath();
 }
-
-export function shapeOf(type: ToulminComponentType): MarkShape {
-  return TOULMIN_SHAPES[type];
-}

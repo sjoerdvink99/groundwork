@@ -1,8 +1,8 @@
 import re
+from collections.abc import Sequence
+from typing import Protocol
 
 from groundwork_shared.enums import SegmentKind
-
-from groundwork_worker.nlp.segmenter import Segment
 
 _LABELLED_REFERENCE = re.compile(
     r"\b(table|figure|fig\.|exhibit|chart)\s*([0-9]+(?:[.-][0-9]+)?)", re.IGNORECASE
@@ -17,6 +17,12 @@ _CAPTION_NUMBER = re.compile(
 )
 
 _DEICTIC_DISTANCE = 2
+
+
+class SegmentLike(Protocol):
+    ordinal: int
+    kind: SegmentKind
+    text: str
 
 
 def caption_number(caption: str) -> str | None:
@@ -36,7 +42,9 @@ def has_deictic_reference(text: str) -> bool:
     return _DEICTIC_REFERENCE.search(text) is not None
 
 
-def resolve_references(segments: list[Segment], captions: dict[int, str]) -> dict[int, list[int]]:
+def resolve_references(
+    segments: Sequence[SegmentLike], captions: dict[int, str]
+) -> dict[int, list[int]]:
     evidence = [segment for segment in segments if segment.kind is not SegmentKind.PROSE]
     by_number: dict[str, int] = {}
     for segment in evidence:
@@ -60,7 +68,7 @@ def resolve_references(segments: list[Segment], captions: dict[int, str]) -> dic
     return links
 
 
-def _nearest_evidence(evidence: list[Segment], ordinal: int) -> int | None:
+def _nearest_evidence(evidence: Sequence[SegmentLike], ordinal: int) -> int | None:
     candidates = [
         segment.ordinal
         for segment in evidence

@@ -76,8 +76,8 @@ For each document (parallel):
 After all documents complete (sequential):
   similarities     → cosine similarity between all warrant embeddings → SQL
   cluster          → HDBSCAN over claim embeddings → SQL
-  communities      → warrant co-occurrence communities → SQL
   relate           → cross-document relation linking → SQL
+  communities      → warrant co-occurrence communities → SQL
   resolve_temporal → temporal validity resolution → SQL
   project          → per-substrate UMAP of component embeddings → SQL
   complete         → mark the run finished
@@ -130,13 +130,13 @@ The agent endpoint streams the following event types:
 ```
 event: route            → {agent, operation, reason}
 event: reasoning        → {agent, text}
-event: agent.start      → {agent, step_id}
+event: agent.start      → {agent}
 event: search_result    → {argument_ids}
 event: citation_map     → {handles[]}
 event: operation.result → {operation, payload}
 event: message.delta    → {delta}
-event: agent.end        → {agent, step_id}
-event: agent.done       → {argument_ids, elapsed_ms, exit_reason, steps_completed}
+event: agent.end        → {agent}
+event: agent.done       → {argument_ids, elapsed_ms, exit_reason}
 event: error            → {message}
 ```
 

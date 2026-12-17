@@ -127,7 +127,7 @@ interface Props {
 }
 
 export function SourceReader({ corpusId, documentId }: Props) {
-  const { data, isLoading } = useDocumentReader(documentId);
+  const { data, isLoading, isError } = useDocumentReader(documentId);
   const bridgeColors = useBridgeColors(corpusId);
   const passageRefs = useRef(new Map<string, HTMLParagraphElement>());
 
@@ -168,7 +168,9 @@ export function SourceReader({ corpusId, documentId }: Props) {
     return (
       <div className="flex h-full items-center justify-center px-6 text-center">
         <p className="text-[11px] leading-relaxed text-muted-foreground/70">
-          No extracted passages for this document yet.
+          {isError
+            ? "This document could not be loaded."
+            : "No extracted passages for this document yet."}
         </p>
       </div>
     );

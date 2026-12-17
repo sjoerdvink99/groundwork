@@ -21,7 +21,7 @@ export function GapCard({
 }) {
   if (items.length === 0) {
     return (
-      <Card title="Detected Gaps" accent="--color-rebuttal">
+      <Card title="Detected Gaps">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           No structural gaps detected — the selected arguments carry a warrant and backing, with no
           unaddressed rebuttals.
@@ -45,7 +45,7 @@ export function GapCard({
   }, {});
 
   return (
-    <Card title="Detected Gaps" accent="--color-rebuttal" count={items.length}>
+    <Card title="Detected Gaps" count={items.length}>
       {Object.entries(grouped).map(([gapType, gapItems]) => {
         const meta = GAP_META[gapType as GapItem["gap_type"]];
         return (
@@ -55,7 +55,7 @@ export function GapCard({
               {meta.label}
             </span>
             <div className="space-y-1.5">
-              {gapItems.slice(0, 5).map((item, i) => (
+              {gapItems.map((item, i) => (
                 <div
                   key={i}
                   className="flex items-start gap-2 rounded-md border-l-2 border-border pl-2"

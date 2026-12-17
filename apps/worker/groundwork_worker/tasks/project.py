@@ -77,7 +77,8 @@ async def _indexed_vectors(component_ids: list[uuid.UUID]) -> dict[uuid.UUID, li
     vectors: dict[uuid.UUID, list[float]] = {}
     for record in records:
         if isinstance(record.vector, list):
-            vectors[uuid.UUID(str(record.id))] = record.vector
+            vector = [value for value in record.vector if isinstance(value, float)]
+            vectors[uuid.UUID(str(record.id))] = vector
     return vectors
 
 
@@ -109,7 +110,7 @@ def _umap_coords(embeddings: list[list[float]]) -> list[tuple[float, float]] | N
         random_state=42,
     )
     try:
-        raw = reducer.fit_transform(matrix)
+        raw = np.asarray(reducer.fit_transform(matrix), dtype=np.float32)
     except Exception:
         return None
     if np.isnan(raw).any():
@@ -134,6 +135,7 @@ async def project_corpus_spaces(corpus_id: str) -> None:
                     select(model_class.id, model_class.text)
                     .join(ArgumentModel, model_class.argument_id == ArgumentModel.id)
                     .where(ArgumentModel.corpus_id == corpus_uuid)
+                    .order_by(model_class.id)
                 )
                 for row_id, text in result.all():
                     group.append((model_class, row_id, text))

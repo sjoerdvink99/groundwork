@@ -1,6 +1,5 @@
 import uuid
 from datetime import date
-from typing import Literal
 
 from groundwork_shared.enums import (
     ClaimType,
@@ -13,6 +12,7 @@ from groundwork_shared.enums import (
     ValidationStatus,
     WarrantType,
 )
+from groundwork_shared.grammar import EdgeKind
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,7 +20,6 @@ from groundwork.domain.entities import (
     TopicCluster,
     ToulminComponentEdge,
     ToulminComponentNode,
-    ToulminEdgeType,
     ToulminGraphData,
 )
 from groundwork.repositories.models import (
@@ -37,11 +36,11 @@ from groundwork.repositories.models import (
 )
 from groundwork.repositories.views._helpers import _temporal_filter
 
-_RELATION_EDGE: dict[str, ToulminEdgeType] = {
-    RelationType.SUPPORT.value: "CORROBORATES",
-    RelationType.REPLICATION.value: "REPLICATES",
-    RelationType.REFINEMENT.value: "REFINES",
-    RelationType.ATTACK.value: "CONTENDS",
+_RELATION_EDGE: dict[str, EdgeKind] = {
+    RelationType.SUPPORT.value: EdgeKind.CORROBORATES,
+    RelationType.REPLICATION.value: EdgeKind.REPLICATES,
+    RelationType.REFINEMENT.value: EdgeKind.REFINES,
+    RelationType.ATTACK.value: EdgeKind.CONTENDS,
 }
 
 
@@ -58,7 +57,7 @@ def _rebuttal_edge(
     target_warrant_id: uuid.UUID | None,
     own_warrants: list[uuid.UUID],
     own_claim: uuid.UUID | None,
-) -> tuple[uuid.UUID, Literal["UNDERMINES", "REBUTS"]] | None:
+) -> tuple[uuid.UUID, EdgeKind] | None:
     target_warrant = (
         target_warrant_id
         if target_warrant_id is not None and target_warrant_id in own_warrants
@@ -67,9 +66,9 @@ def _rebuttal_edge(
     if target_warrant is None and rebuttal_type == RebuttalType.UNDERCUTTING and own_warrants:
         target_warrant = own_warrants[0]
     if target_warrant is not None:
-        return target_warrant, "UNDERMINES"
+        return target_warrant, EdgeKind.UNDERMINES
     if own_claim is not None:
-        return own_claim, "REBUTS"
+        return own_claim, EdgeKind.REBUTS
     return None
 
 
@@ -139,7 +138,7 @@ class ArgumentGraphRepository:
                     ToulminComponentEdge(
                         source_id=g.id,
                         target_id=claims_by_arg[g.argument_id],
-                        edge_type="GROUNDS_FOR",
+                        edge_type=EdgeKind.GROUNDS_FOR,
                     )
                 )
 
@@ -169,7 +168,7 @@ class ArgumentGraphRepository:
                     ToulminComponentEdge(
                         source_id=w.id,
                         target_id=claims_by_arg[w.argument_id],
-                        edge_type="WARRANTS",
+                        edge_type=EdgeKind.WARRANTS,
                     )
                 )
             warrants_by_arg.setdefault(w.argument_id, []).append(w.id)
@@ -178,7 +177,9 @@ class ArgumentGraphRepository:
             for w_id in w_ids:
                 for g_id in grounds_by_arg.get(arg_id, []):
                     edges.append(
-                        ToulminComponentEdge(source_id=w_id, target_id=g_id, edge_type="DRAWS_ON")
+                        ToulminComponentEdge(
+                            source_id=w_id, target_id=g_id, edge_type=EdgeKind.DRAWS_ON
+                        )
                     )
 
         backing_stmt = select(BackingModel).where(BackingModel.argument_id.in_(arg_ids))
@@ -206,7 +207,7 @@ class ArgumentGraphRepository:
                     ToulminComponentEdge(
                         source_id=b.id,
                         target_id=target_warrant,
-                        edge_type="BACKS",
+                        edge_type=EdgeKind.BACKS,
                     )
                 )
 
@@ -231,7 +232,7 @@ class ArgumentGraphRepository:
                     ToulminComponentEdge(
                         source_id=q.id,
                         target_id=claims_by_arg[q.argument_id],
-                        edge_type="QUALIFIES",
+                        edge_type=EdgeKind.QUALIFIES,
                     )
                 )
 
@@ -280,7 +281,7 @@ class ArgumentGraphRepository:
                     ToulminComponentEdge(
                         source_id=src,
                         target_id=tgt,
-                        edge_type=_RELATION_EDGE.get(rel.relation_type, "CORROBORATES"),
+                        edge_type=_RELATION_EDGE.get(rel.relation_type, EdgeKind.CORROBORATES),
                     )
                 )
 
@@ -307,7 +308,7 @@ class ArgumentGraphRepository:
                         ToulminComponentEdge(
                             source_id=row.warrant_id_a,
                             target_id=row.warrant_id_b,
-                            edge_type="SIMILAR",
+                            edge_type=EdgeKind.SIMILAR,
                         )
                     )
 

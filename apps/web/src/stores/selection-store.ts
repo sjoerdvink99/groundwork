@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { subscribeWithSelector } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 
 interface SelectionState {
@@ -26,74 +25,72 @@ interface SelectionState {
 }
 
 export const useSelectionStore = create<SelectionState>()(
-  subscribeWithSelector(
-    immer((set) => ({
-      selectedArgumentIds: new Set<string>(),
-      selectedComponentIds: new Set<string>(),
-      agentHighlightedIds: new Set<string>(),
-      citationHoverComponentId: null,
-      hoveredDocumentId: null,
-      hoveredComponentId: null,
-      hoveredArgumentId: null,
-      hoveredWorkspaceNodeId: null,
+  immer((set) => ({
+    selectedArgumentIds: new Set<string>(),
+    selectedComponentIds: new Set<string>(),
+    agentHighlightedIds: new Set<string>(),
+    citationHoverComponentId: null,
+    hoveredDocumentId: null,
+    hoveredComponentId: null,
+    hoveredArgumentId: null,
+    hoveredWorkspaceNodeId: null,
 
-      selectArgument: (id) =>
-        set((state) => {
-          state.selectedArgumentIds = new Set([id]);
-          state.selectedComponentIds = new Set();
-        }),
+    selectArgument: (id) =>
+      set((state) => {
+        state.selectedArgumentIds = new Set([id]);
+        state.selectedComponentIds = new Set();
+      }),
 
-      selectArguments: (ids) =>
-        set((state) => {
-          state.selectedArgumentIds = new Set(ids);
-          state.selectedComponentIds = new Set();
-        }),
+    selectArguments: (ids) =>
+      set((state) => {
+        state.selectedArgumentIds = new Set(ids);
+        state.selectedComponentIds = new Set();
+      }),
 
-      setSelectedComponentIds: (ids) =>
-        set((state) => {
-          state.selectedComponentIds = new Set(ids);
-        }),
+    setSelectedComponentIds: (ids) =>
+      set((state) => {
+        state.selectedComponentIds = new Set(ids);
+      }),
 
-      clearSelection: () =>
-        set((state) => {
-          state.selectedArgumentIds = new Set();
-          state.selectedComponentIds = new Set();
-        }),
+    clearSelection: () =>
+      set((state) => {
+        state.selectedArgumentIds = new Set();
+        state.selectedComponentIds = new Set();
+      }),
 
-      setAgentHighlights: (ids) =>
-        set((state) => {
-          state.agentHighlightedIds = new Set(ids);
-        }),
+    setAgentHighlights: (ids) =>
+      set((state) => {
+        state.agentHighlightedIds = new Set(ids);
+      }),
 
-      clearAgentHighlights: () =>
-        set((state) => {
-          state.agentHighlightedIds = new Set();
-        }),
+    clearAgentHighlights: () =>
+      set((state) => {
+        state.agentHighlightedIds = new Set();
+      }),
 
-      setCitationHover: (componentId) =>
-        set((state) => {
-          state.citationHoverComponentId = componentId;
-        }),
+    setCitationHover: (componentId) =>
+      set((state) => {
+        state.citationHoverComponentId = componentId;
+      }),
 
-      setHoveredDocument: (id) =>
-        set((state) => {
-          state.hoveredDocumentId = id;
-        }),
+    setHoveredDocument: (id) =>
+      set((state) => {
+        state.hoveredDocumentId = id;
+      }),
 
-      setHoveredComponent: (id) =>
-        set((state) => {
-          state.hoveredComponentId = id;
-        }),
+    setHoveredComponent: (id) =>
+      set((state) => {
+        state.hoveredComponentId = id;
+      }),
 
-      setHoveredArgument: (id) =>
-        set((state) => {
-          state.hoveredArgumentId = id;
-        }),
+    setHoveredArgument: (id) =>
+      set((state) => {
+        state.hoveredArgumentId = id;
+      }),
 
-      setHoveredWorkspaceNode: (id) =>
-        set((state) => {
-          state.hoveredWorkspaceNodeId = id;
-        }),
-    })),
-  ),
+    setHoveredWorkspaceNode: (id) =>
+      set((state) => {
+        state.hoveredWorkspaceNodeId = id;
+      }),
+  })),
 );

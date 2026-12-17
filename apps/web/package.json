@@ -14,9 +14,7 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",
-    "@tanstack/react-query-devtools": "^5.62.0",
     "@tanstack/react-router": "^1.84.0",
-    "@tanstack/router-devtools": "^1.84.0",
     "@xyflow/react": "^12.3.5",
     "html-to-image": "^1.11.13",
     "immer": "^10.1.1",
@@ -35,7 +33,6 @@
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.1",
     "@vitejs/plugin-react": "^4.3.4",
-    "autoprefixer": "^10.4.20",
     "eslint": "^9.17.0",
     "eslint-plugin-react-hooks": "^5.1.0",
     "eslint-plugin-react-refresh": "^0.4.16",

@@ -1,65 +1,37 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Crown, Grid2x2, List, Scale } from "lucide-react";
+import { allPieces, pieceKey, tallyOf, type Tally } from "@/lib/evidence";
 import type { EvidencePiece, EvidenceStance, WeighPayload } from "@/lib/types";
 import { KindMark } from "@/components/KindMark";
-import { reweighHypotheses, type ReweighEvidenceInput } from "@/features/workspace/hypothesis-api";
-import { pieceKey } from "@/features/workspace/piece-key";
 import { Card } from "./primitives";
+import type { SetStance } from "./stance";
 import { ThemeStrip } from "./ThemeStrip";
 import { EvidenceRow, VerdictControl } from "./claim-view";
 import { WeighMatrix } from "./WeighMatrix";
 
-interface HypState {
+interface WeighedClaim {
   id: string;
   label: string;
   text: string;
   pieces: EvidencePiece[];
+  tally: Tally;
 }
 
-function initState(payload: WeighPayload): HypState[] {
-  return payload.hypotheses.map((h, i) => ({
-    id: h.id,
-    label: h.label ?? `C${i + 1}`,
-    text: h.text,
-    pieces: [...h.supporting, ...h.opposing, ...(h.neutral ?? [])],
-  }));
+function weighedClaims(payload: WeighPayload): WeighedClaim[] {
+  return payload.hypotheses.map((h, i) => {
+    const pieces = allPieces(h);
+    return {
+      id: h.id,
+      label: h.label ?? `C${i + 1}`,
+      text: h.text,
+      pieces,
+      tally: tallyOf(pieces),
+    };
+  });
 }
 
-function counts(h: HypState): { support: number; attack: number } {
-  let support = 0;
-  let attack = 0;
-  for (const p of h.pieces) {
-    if (p.stance === "support") support += 1;
-    else if (p.stance === "attack") attack += 1;
-  }
-  return { support, attack };
-}
-
-function margin(h: HypState): number {
-  const { support, attack } = counts(h);
-  return support - attack;
-}
-
-function isGrounded(h: HypState): boolean {
-  return h.pieces.some((p) => p.stance !== "neutral");
-}
-
-function buildPool(hyps: HypState[]): ReweighEvidenceInput[] {
-  const pool = new Map<string, ReweighEvidenceInput>();
-  for (const h of hyps) {
-    for (const p of h.pieces) {
-      const key = pieceKey(p);
-      const entry = pool.get(key) ?? {
-        argument_id: p.argument_id,
-        component_id: p.component_id,
-        component_type: p.component_type,
-        stances: {} as Record<string, { stance: EvidenceStance }>,
-      };
-      entry.stances[h.id] = { stance: p.stance };
-      pool.set(key, entry);
-    }
-  }
-  return [...pool.values()];
+function margin({ tally }: WeighedClaim): number {
+  return tally.support - tally.attack;
 }
 
 function Bar({ support, attack }: { support: number; attack: number }) {
@@ -72,50 +44,21 @@ function Bar({ support, attack }: { support: number; attack: number }) {
   );
 }
 
-function toPayload(
-  payload: WeighPayload,
-  hyps: HypState[],
-  tally?: Map<string, { support: number; attack: number }>,
-): WeighPayload {
-  return {
-    ...payload,
-    hypotheses: hyps.map((h) => {
-      const { support, attack } = tally?.get(h.id) ?? counts(h);
-      return {
-        id: h.id,
-        label: h.label,
-        text: h.text,
-        support_count: support,
-        attack_count: attack,
-        supporting: h.pieces.filter((p) => p.stance === "support"),
-        opposing: h.pieces.filter((p) => p.stance === "attack"),
-        neutral: h.pieces.filter((p) => p.stance === "neutral"),
-      };
-    }),
-  };
-}
-
 export function WeighCard({
   payload,
   corpusId,
-  onPayloadChange,
+  onSetStance,
 }: {
   payload: WeighPayload;
   corpusId: string;
-  onPayloadChange?: (payload: WeighPayload) => void;
+  onSetStance: SetStance;
 }) {
-  const [hyps, setHyps] = useState<HypState[]>(() => initState(payload));
-
-  useEffect(() => {
-    setHyps(initState(payload));
-  }, [payload]);
+  const hyps = useMemo(() => weighedClaims(payload), [payload]);
   const [view, setView] = useState<"matrix" | "ranked">("matrix");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const reqSeq = useRef(0);
 
   const ranked = useMemo(() => [...hyps].sort((a, b) => margin(b) - margin(a)), [hyps]);
-  const grounded = useMemo(() => ranked.filter((h) => isGrounded(h) && margin(h) > 0), [ranked]);
+  const grounded = useMemo(() => ranked.filter((h) => margin(h) > 0), [ranked]);
   const leadMargin = grounded.length >= 2 ? margin(grounded[0]) - margin(grounded[1]) : 0;
   const verdictLeader =
     grounded.length === 1 || (grounded.length >= 2 && leadMargin > 0) ? grounded[0] : null;
@@ -159,58 +102,8 @@ export function WeighCard({
       }));
   }, [hyps]);
 
-  async function cycle(hid: string, key: string, next: EvidenceStance) {
-    const prev = hyps;
-    const updated = hyps.map((h) =>
-      h.id !== hid
-        ? h
-        : {
-            ...h,
-            pieces: h.pieces.map((p) =>
-              pieceKey(p) === key
-                ? { ...p, stance: next, confidence: next === "neutral" ? 0 : p.confidence || 0.6 }
-                : p,
-            ),
-          },
-    );
-    setHyps(updated);
-    setBusy(true);
-    const seq = ++reqSeq.current;
-    try {
-      const res = await reweighHypotheses(corpusId, {
-        hypotheses: updated.map((h) => ({ id: h.id, text: h.text })),
-        evidence: buildPool(updated),
-      });
-      if (seq !== reqSeq.current) return;
-      const tally = new Map(
-        res.hypotheses.map((r) => [r.id, { support: r.support_count, attack: r.attack_count }]),
-      );
-      onPayloadChange?.(toPayload(payload, updated, tally));
-    } catch {
-      if (seq === reqSeq.current) setHyps(prev);
-    } finally {
-      if (seq === reqSeq.current) setBusy(false);
-    }
-  }
-
-  const matrixHyps = useMemo(
-    () =>
-      hyps.map((h) => {
-        const { support, attack } = counts(h);
-        return {
-          id: h.id,
-          label: h.label,
-          text: h.text,
-          supportCount: support,
-          attackCount: attack,
-          pieces: h.pieces,
-        };
-      }),
-    [hyps],
-  );
-
   return (
-    <Card title="Competing claims" accent="--color-claim" count={hyps.length}>
+    <Card title="Competing claims" count={hyps.length}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-[9px] leading-relaxed text-muted-foreground/70">
           {payload.evidence_pool_size} shared evidence items · tallied for and against
@@ -263,7 +156,7 @@ export function WeighCard({
             style={{ color: "var(--color-backing)" }}
             title="Leading claim and its lead on the evidence tally"
           >
-            +{counts(verdictLeader).support} / −{counts(verdictLeader).attack}
+            +{verdictLeader.tally.support} / −{verdictLeader.tally.attack}
             {grounded.length >= 2 && ` · +${leadMargin} lead`}
           </span>
         </div>
@@ -281,17 +174,13 @@ export function WeighCard({
       <ThemeStrip themes={payload.themes} />
 
       {view === "matrix" && (
-        <div className={busy ? "opacity-60 transition-opacity" : "transition-opacity"}>
-          <WeighMatrix hypotheses={matrixHyps} leaderId={leaderId} onCycle={cycle} />
-        </div>
+        <WeighMatrix hypotheses={hyps} leaderId={leaderId} onCycle={onSetStance} />
       )}
 
       {view === "ranked" && (
-        <div
-          className={`space-y-2 ${busy ? "opacity-60 transition-opacity" : "transition-opacity"}`}
-        >
+        <div className="space-y-2">
           {ranked.map((h) => {
-            const { support, attack } = counts(h);
+            const { support, attack } = h.tally;
             const isLeader = h.id === leaderId;
             const open = expanded === h.id;
             return (
@@ -363,7 +252,7 @@ export function WeighCard({
                           key={pieceKey(p)}
                           piece={p}
                           corpusId={corpusId}
-                          onCycle={(key, next) => cycle(h.id, key, next)}
+                          onCycle={(key, next) => onSetStance(h.id, key, next)}
                         />
                       ))}
                   </div>

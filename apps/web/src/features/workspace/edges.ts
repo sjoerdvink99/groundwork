@@ -7,7 +7,7 @@ import type {
   ToulminEdgeType,
 } from "@/lib/types";
 import type { ManualEdge, WorkspaceNode, WorkspaceResult } from "@/stores/workspace-store";
-import { pieceKey } from "./piece-key";
+import { pieceKey } from "@/lib/evidence";
 
 export type WorkspaceEdgeKind = "structural" | "stance" | "provenance" | "authored";
 
@@ -370,28 +370,4 @@ export function buildWorkspaceEdges(
     ...authoredEdges(manualEdges, nodes, themeNodeIds),
     ...provenanceEdges(nodes, results, themeNodeIds),
   ];
-}
-
-export interface EdgeLegendEntry {
-  label: string;
-  color: string;
-  dashed: boolean;
-  kind: WorkspaceEdgeKind;
-}
-
-export function edgeLegendEntries(edges: WorkspaceFlowEdge[]): EdgeLegendEntry[] {
-  const entries = new Map<string, EdgeLegendEntry>();
-  for (const e of edges) {
-    if (!e.data || entries.has(e.data.legendLabel)) continue;
-    entries.set(e.data.legendLabel, {
-      label: e.data.legendLabel,
-      color: e.data.color,
-      dashed: e.data.dashed,
-      kind: e.data.kind,
-    });
-  }
-  const order: WorkspaceEdgeKind[] = ["authored", "stance", "structural", "provenance"];
-  return [...entries.values()].sort(
-    (a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.label.localeCompare(b.label),
-  );
 }

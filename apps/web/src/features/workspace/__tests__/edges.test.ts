@@ -3,7 +3,7 @@ import type { EvidencePiece, ToulminComponentEdge } from "@/lib/types";
 import type { WorkspaceNode, WorkspaceResult } from "@/stores/workspace-store";
 import { TOULMIN_COLORS } from "@/lib/colors";
 import { inferRelation } from "@/lib/grammar";
-import { buildWorkspaceEdges, edgeLegendEntries } from "../edges";
+import { buildWorkspaceEdges } from "../edges";
 import type { ManualEdge } from "@/stores/workspace-store";
 
 function node(overrides: Partial<WorkspaceNode>): WorkspaceNode {
@@ -85,8 +85,6 @@ describe("buildWorkspaceEdges", () => {
         payload: {
           type: "evidence",
           hypothesis: { id: "h1", text: "hypothesis" },
-          support_count: 1,
-          attack_count: 0,
           supporting: [piece({ argument_id: "arg-1" })],
           opposing: [],
           evidence_pool_size: 5,
@@ -145,8 +143,6 @@ describe("buildWorkspaceEdges", () => {
         payload: {
           type: "evidence",
           hypothesis: { id: "h1", text: "hypothesis" },
-          support_count: stance === "support" ? 1 : 0,
-          attack_count: stance === "attack" ? 1 : 0,
           supporting: stance === "support" ? [piece({ argument_id: "arg-1" })] : [],
           opposing: stance === "attack" ? [piece({ argument_id: "arg-1", stance: "attack" })] : [],
           evidence_pool_size: 5,
@@ -284,37 +280,6 @@ describe("authored edges with theme endpoints", () => {
   });
 });
 
-describe("edgeLegendEntries", () => {
-  it("dedupes by label and orders stance before structural before provenance", () => {
-    const nodes = [
-      node({ id: "h1", componentId: "authored:h1", argumentId: "authored:h1", origin: "authored" }),
-      node({ id: "g", componentId: "cg", argumentId: "arg-1", componentType: "grounds" }),
-      node({ id: "c", componentId: "cc", argumentId: "arg-1" }),
-    ];
-    const results = [
-      result({
-        sourcePillIds: ["h1"],
-        payload: {
-          type: "evidence",
-          hypothesis: { id: "h1", text: "hypothesis" },
-          support_count: 1,
-          attack_count: 0,
-          supporting: [piece({ argument_id: "arg-1" })],
-          opposing: [],
-          evidence_pool_size: 5,
-        },
-      }),
-    ];
-    const graphEdges: ToulminComponentEdge[] = [
-      { source_id: "cg", target_id: "cc", edge_type: "GROUNDS_FOR" },
-    ];
-
-    const entries = edgeLegendEntries(buildWorkspaceEdges(graphEdges, nodes, results));
-
-    expect(entries.map((e) => e.label)).toEqual(["supports", "grounds for", "operation input"]);
-  });
-});
-
 describe("component-level stance edges", () => {
   const authored = node({
     id: "h1",
@@ -335,8 +300,6 @@ describe("component-level stance edges", () => {
         payload: {
           type: "evidence",
           hypothesis: { id: "h1", text: "H" },
-          support_count: 1,
-          attack_count: 0,
           supporting: [piece({ argument_id: "a1", component_id: "g1", component_type: "grounds" })],
           opposing: [],
           evidence_pool_size: 1,
@@ -362,8 +325,6 @@ describe("component-level stance edges", () => {
         payload: {
           type: "evidence",
           hypothesis: { id: "h1", text: "H" },
-          support_count: 2,
-          attack_count: 0,
           supporting: [
             piece({ argument_id: "a1", component_id: "g1", component_type: "grounds" }),
             piece({ argument_id: "a1", component_id: "g2", component_type: "grounds" }),
@@ -390,8 +351,6 @@ describe("component-level stance edges", () => {
         payload: {
           type: "evidence",
           hypothesis: { id: "h1", text: "H" },
-          support_count: 1,
-          attack_count: 0,
           supporting: [piece({ argument_id: "a1" })],
           opposing: [],
           evidence_pool_size: 1,

@@ -48,7 +48,6 @@ class AgentDoneEvent(BaseModel):
     argument_ids: list[str]
     elapsed_ms: int
     exit_reason: Literal["complete", "error"] = "complete"
-    steps_completed: int = 0
 
 
 class ErrorEvent(BaseModel):
@@ -63,12 +62,10 @@ class RouteEvent(BaseModel):
 
 class AgentStartEvent(BaseModel):
     agent: str
-    step_id: str | None = None
 
 
 class AgentEndEvent(BaseModel):
     agent: str
-    step_id: str | None = None
 
 
 class ReasoningEvent(BaseModel):

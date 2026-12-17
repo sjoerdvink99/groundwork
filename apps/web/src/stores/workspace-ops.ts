@@ -1,4 +1,10 @@
-import { pieceKey } from "@/features/workspace/piece-key";
+import {
+  claimsOf,
+  isStancePayload,
+  pieceKey,
+  withClaimPieces,
+  type StancePayload,
+} from "@/lib/evidence";
 import {
   admissible,
   AUTHORABLE_EDGES,
@@ -126,6 +132,12 @@ export interface PromoteLink {
   argumentId?: string;
 }
 
+export interface StanceTarget {
+  resultId: string;
+  claimId: string;
+  evidenceKey: string;
+}
+
 export interface OperationParams {
   MATERIALIZE:
     | { components: WorkspaceNodeInput[]; layout: "grid" | "cluster" }
@@ -137,8 +149,8 @@ export interface OperationParams {
   GROUP: { group: SemanticGroup };
   INTERPRET: { groupId: string; label?: string; interpretation?: string };
   DISSOLVE: { groupId: string };
-  OVERRIDE: { resultId: string; claimId: string; evidenceKey: string; stance: EvidenceStance };
-  SET_ASIDE: { resultId: string; claimId: string; evidenceKey: string; aside: boolean };
+  OVERRIDE: StanceTarget & { stance: EvidenceStance | null; evidence?: EvidencePiece };
+  SET_ASIDE: StanceTarget & { aside: boolean; offCanvas?: boolean };
   ASSESS: { componentId: string; assessment: Assessment | null };
   PROMOTE: {
     id: string;
@@ -153,20 +165,16 @@ export interface OperationParams {
 
 export type OperationName = keyof OperationParams;
 
-export interface OperationRecord<N extends OperationName = OperationName> {
-  id: string;
-  name: N;
-  actor: Actor;
-  ts: number;
-  params: OperationParams[N];
-}
+export type OperationRecord<N extends OperationName = OperationName> = {
+  [K in N]: { id: string; name: K; actor: Actor; ts: number; params: OperationParams[K] };
+}[N];
 
 export function operationRecord<N extends OperationName>(
   name: N,
   actor: Actor,
   params: OperationParams[N],
 ): OperationRecord<N> {
-  return { id: crypto.randomUUID(), name, actor, ts: Date.now(), params };
+  return { id: crypto.randomUUID(), name, actor, ts: Date.now(), params } as OperationRecord<N>;
 }
 
 const GRID_ORIGIN_X = 48;
@@ -210,68 +218,72 @@ function removeThemeNodeById(ws: Workspace, groupId: string): boolean {
   return true;
 }
 
-function claimPieces(payload: OperationResultPayload, claimId: string): EvidencePiece[] | null {
-  if (payload.type === "evidence" && payload.hypothesis.id === claimId) {
-    return [...payload.supporting, ...payload.opposing, ...(payload.neutral ?? [])];
-  }
-  if (payload.type === "weigh") {
-    const hypothesis = payload.hypotheses.find((h) => h.id === claimId);
-    if (!hypothesis) return null;
-    return [...hypothesis.supporting, ...hypothesis.opposing, ...(hypothesis.neutral ?? [])];
-  }
-  if (payload.type === "impact" && payload.note.id === claimId) {
-    return [...payload.strengthens, ...payload.weakens];
-  }
-  return null;
-}
-
-function withClaimPieces(
-  payload: OperationResultPayload,
-  claimId: string,
-  pieces: EvidencePiece[],
-): OperationResultPayload {
-  const supporting = pieces.filter((p) => p.stance === "support");
-  const opposing = pieces.filter((p) => p.stance === "attack");
-  const neutral = pieces.filter((p) => p.stance === "neutral");
-  if (payload.type === "evidence") return { ...payload, supporting, opposing, neutral };
-  if (payload.type === "weigh") {
-    return {
-      ...payload,
-      hypotheses: payload.hypotheses.map((h) =>
-        h.id === claimId ? { ...h, supporting, opposing, neutral } : h,
-      ),
-    };
-  }
-  if (payload.type === "impact") {
-    return { ...payload, strengthens: supporting, weakens: opposing };
-  }
-  return payload;
-}
-
-function setStance(pieces: EvidencePiece[], key: string, stance: EvidenceStance): EvidencePiece[] {
-  return pieces.map((p) => {
-    if (pieceKey(p) !== key || p.stance === stance) return p;
-    const next: EvidencePiece = { ...p, stance, prior_stance: p.prior_stance ?? p.stance };
-    if (next.prior_stance === stance) delete next.prior_stance;
-    return next;
-  });
-}
-
-function curateStance(
+function addAuthoredNode(
   ws: Workspace,
-  resultId: string,
-  claimId: string,
-  key: string,
-  stance: (piece: EvidencePiece | undefined) => EvidenceStance | null,
+  {
+    id,
+    position,
+    ...content
+  }: {
+    id: string;
+    componentType: ToulminComponentType;
+    text: string;
+    rationale?: string;
+    position?: { x: number; y: number };
+  },
+): boolean {
+  if (ws.nodes.some((n) => n.id === id)) return false;
+  const authoredCount = ws.nodes.filter((n) => n.origin === "authored").length;
+  ws.nodes.push({
+    ...content,
+    id,
+    componentId: `authored:${id}`,
+    argumentId: `authored:${id}`,
+    origin: "authored",
+    x: position?.x ?? GRID_ORIGIN_X + 12,
+    y: position?.y ?? GRID_ORIGIN_Y + authoredCount * 128,
+  });
+  return true;
+}
+
+function authorable(relation: EdgeKind, source: NodeKind | null, target: NodeKind | null): boolean {
+  return (
+    source !== null &&
+    target !== null &&
+    AUTHORABLE_EDGES.includes(relation) &&
+    admissible(relation, source, target)
+  );
+}
+
+function restance(piece: EvidencePiece, stance: EvidenceStance): EvidencePiece {
+  const next: EvidencePiece = {
+    ...piece,
+    stance,
+    prior_stance: piece.prior_stance ?? piece.stance,
+  };
+  delete next.off_canvas;
+  if (next.prior_stance === stance) delete next.prior_stance;
+  return next;
+}
+
+function curateClaim(
+  ws: Workspace,
+  { resultId, claimId, evidenceKey }: StanceTarget,
+  curate: (piece: EvidencePiece | undefined) => EvidencePiece | null | undefined,
 ): boolean {
   const result = ws.results.find((r) => r.id === resultId);
-  if (!result?.payload) return false;
-  const pieces = claimPieces(result.payload, claimId);
+  if (!result || !isStancePayload(result.payload)) return false;
+  const pieces = claimsOf(result.payload).find((c) => c.id === claimId)?.pieces;
   if (!pieces) return false;
-  const piece = pieces.find((p) => pieceKey(p) === key);
-  const next = stance(piece);
-  if (next === null) return false;
-  result.payload = withClaimPieces(result.payload, claimId, setStance(pieces, key, next));
+  const current = pieces.find((p) => pieceKey(p) === evidenceKey);
+  const next = curate(current);
+  if (next === undefined) return false;
+  const curated = current
+    ? pieces.flatMap((p) => (p === current ? (next ? [next] : []) : [p]))
+    : next
+      ? [...pieces, next]
+      : pieces;
+  result.payload = withClaimPieces(result.payload, claimId, curated);
   return true;
 }
 
@@ -281,7 +293,7 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
 
   switch (record.name) {
     case "MATERIALIZE": {
-      const params = record.params as OperationParams["MATERIALIZE"];
+      const { params } = record;
       if ("theme" in params) {
         const { groupId, x, y } = params.theme;
         if (!ws.groups.some((g) => g.id === groupId)) return false;
@@ -313,21 +325,8 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
     }
 
     case "AUTHOR": {
-      const params = record.params as OperationParams["AUTHOR"];
-      if (params.kind) {
-        const authoredCount = ws.nodes.filter((n) => n.origin === "authored").length;
-        ws.nodes.push({
-          id: params.id,
-          componentId: `authored:${params.id}`,
-          argumentId: `authored:${params.id}`,
-          componentType: params.kind,
-          text: params.text,
-          origin: "authored",
-          x: params.position?.x ?? GRID_ORIGIN_X + 12,
-          y: params.position?.y ?? GRID_ORIGIN_Y + authoredCount * 128,
-        });
-        return true;
-      }
+      const { params } = record;
+      if (params.kind) return addAuthoredNode(ws, { ...params, componentType: params.kind });
       const node = ws.nodes.find((n) => n.id === params.id);
       if (!node || node.origin === "substrate") return false;
       node.text = params.text;
@@ -335,19 +334,15 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
     }
 
     case "PROMOTE": {
-      const params = record.params as OperationParams["PROMOTE"];
-      const authoredCount = ws.nodes.filter((n) => n.origin === "authored").length;
-      ws.nodes.push({
+      const { params } = record;
+      const added = addAuthoredNode(ws, {
         id: params.id,
-        componentId: `authored:${params.id}`,
-        argumentId: `authored:${params.id}`,
         componentType: params.kind,
         text: params.text,
-        origin: "authored",
         rationale: params.rationale,
-        x: params.position?.x ?? GRID_ORIGIN_X + 12,
-        y: params.position?.y ?? GRID_ORIGIN_Y + authoredCount * 128,
+        position: params.position,
       });
+      if (!added) return false;
       params.links.forEach((link, index) => {
         const node = ws.nodes.find(
           (n) =>
@@ -357,18 +352,13 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
               (link.argumentId && n.argumentId === link.argumentId)),
         );
         if (!node) return;
-        let source = params.id;
-        let target = node.id;
-        if (!admissible(link.relation, params.kind, link.targetKind)) {
-          if (!admissible(link.relation, link.targetKind, params.kind)) return;
-          source = node.id;
-          target = params.id;
-        }
+        const outgoing = authorable(link.relation, params.kind, link.targetKind);
+        if (!outgoing && !authorable(link.relation, link.targetKind, params.kind)) return;
         if (edgeExists(ws, params.id, node.id)) return;
         ws.edges.push({
           id: `${record.id}:link:${index}`,
-          source,
-          target,
+          source: outgoing ? params.id : node.id,
+          target: outgoing ? node.id : params.id,
           relation: link.relation,
         });
       });
@@ -376,13 +366,11 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
     }
 
     case "LINK": {
-      const params = record.params as OperationParams["LINK"];
+      const { params } = record;
       if (params.source === params.target) return false;
-      const sourceKind = endpointKind(ws, params.source);
-      const targetKind = endpointKind(ws, params.target);
-      if (!sourceKind || !targetKind) return false;
-      if (!AUTHORABLE_EDGES.includes(params.relation)) return false;
-      if (!admissible(params.relation, sourceKind, targetKind)) return false;
+      const source = endpointKind(ws, params.source);
+      const target = endpointKind(ws, params.target);
+      if (!authorable(params.relation, source, target)) return false;
       if (edgeExists(ws, params.source, params.target)) return false;
       ws.edges.push({
         id: params.edgeId,
@@ -394,20 +382,18 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
     }
 
     case "RELABEL": {
-      const params = record.params as OperationParams["RELABEL"];
+      const { params } = record;
       const edge = ws.edges.find((e) => e.id === params.edgeId);
       if (!edge) return false;
-      const sourceKind = endpointKind(ws, edge.source);
-      const targetKind = endpointKind(ws, edge.target);
-      if (!sourceKind || !targetKind) return false;
-      if (!AUTHORABLE_EDGES.includes(params.relation)) return false;
-      if (!admissible(params.relation, sourceKind, targetKind)) return false;
+      const source = endpointKind(ws, edge.source);
+      const target = endpointKind(ws, edge.target);
+      if (!authorable(params.relation, source, target)) return false;
       edge.relation = params.relation;
       return true;
     }
 
     case "DELETE": {
-      const params = record.params as OperationParams["DELETE"];
+      const { params } = record;
       if (params.nodeId) return removeNodeById(ws, params.nodeId);
       if (params.edgeId) {
         const before = ws.edges.length;
@@ -424,7 +410,7 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
     }
 
     case "GROUP": {
-      const params = record.params as OperationParams["GROUP"];
+      const { params } = record;
       if (params.group.componentIds.length < 2) return false;
       if (ws.groups.some((g) => g.id === params.group.id)) return false;
       ws.groups.push({ ...params.group });
@@ -432,7 +418,7 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
     }
 
     case "INTERPRET": {
-      const params = record.params as OperationParams["INTERPRET"];
+      const { params } = record;
       const group = ws.groups.find((g) => g.id === params.groupId);
       if (!group) return false;
       if (params.label !== undefined) {
@@ -446,7 +432,7 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
     }
 
     case "DISSOLVE": {
-      const params = record.params as OperationParams["DISSOLVE"];
+      const { params } = record;
       if (!ws.groups.some((g) => g.id === params.groupId)) return false;
       ws.groups = ws.groups.filter((g) => g.id !== params.groupId);
       removeThemeNodeById(ws, params.groupId);
@@ -454,30 +440,34 @@ export function applyOperation(ws: Workspace, record: OperationRecord): boolean 
     }
 
     case "OVERRIDE": {
-      const params = record.params as OperationParams["OVERRIDE"];
-      return curateStance(ws, params.resultId, params.claimId, params.evidenceKey, (piece) =>
-        piece && piece.stance !== params.stance ? params.stance : null,
-      );
+      const { params } = record;
+      return curateClaim(ws, params, (piece) => {
+        if (params.stance === null) return piece?.authored_link ? null : undefined;
+        if (!piece) return params.evidence && { ...params.evidence, stance: params.stance };
+        return piece.stance === params.stance ? undefined : restance(piece, params.stance);
+      });
     }
 
     case "SET_ASIDE": {
-      const params = record.params as OperationParams["SET_ASIDE"];
-      return curateStance(ws, params.resultId, params.claimId, params.evidenceKey, (piece) => {
-        if (!piece) return null;
-        if (params.aside) return piece.stance === "neutral" ? null : "neutral";
-        return piece.stance === "neutral" && piece.prior_stance ? piece.prior_stance : null;
+      const { params } = record;
+      return curateClaim(ws, params, (piece) => {
+        if (!piece || (piece.stance === "neutral") === params.aside) return undefined;
+        if (!params.aside) return piece.prior_stance && restance(piece, piece.prior_stance);
+        const aside = restance(piece, "neutral");
+        return params.offCanvas ? { ...aside, off_canvas: true } : aside;
       });
     }
 
     case "ASSESS": {
-      const params = record.params as OperationParams["ASSESS"];
+      const { params } = record;
       if (params.assessment) ws.assessments[params.componentId] = params.assessment;
-      else delete ws.assessments[params.componentId];
+      else if (params.componentId in ws.assessments) delete ws.assessments[params.componentId];
+      else return false;
       return true;
     }
 
     case "RECORD": {
-      const params = record.params as OperationParams["RECORD"];
+      const { params } = record;
       if (ws.results.some((r) => r.id === params.result.id)) return false;
       ws.results.push({ ...params.result });
       return true;
@@ -523,60 +513,43 @@ export function verdictSignature(payload: OperationResultPayload | null): string
   return "";
 }
 
-interface StanceKey {
-  claimId: string;
-  evidenceKey: string;
-  stance: EvidenceStance;
-  prior: EvidenceStance | undefined;
-}
-
-function stanceEntries(payload: OperationResultPayload): StanceKey[] {
-  const entries: StanceKey[] = [];
-  const collect = (claimId: string, pieces: EvidencePiece[]) => {
-    for (const p of pieces) {
-      entries.push({
-        claimId,
-        evidenceKey: pieceKey(p),
-        stance: p.stance,
-        prior: p.prior_stance,
-      });
-    }
-  };
-  if (payload.type === "evidence") {
-    collect(payload.hypothesis.id, [
-      ...payload.supporting,
-      ...payload.opposing,
-      ...(payload.neutral ?? []),
-    ]);
-  } else if (payload.type === "weigh") {
-    for (const h of payload.hypotheses) {
-      collect(h.id, [...h.supporting, ...h.opposing, ...(h.neutral ?? [])]);
-    }
-  } else if (payload.type === "impact") {
-    collect(payload.note.id, [...payload.strengthens, ...payload.weakens]);
+function curationRecord(
+  target: StanceTarget,
+  before: EvidencePiece | undefined,
+  after: EvidencePiece | undefined,
+): OperationRecord | null {
+  if (!after) return operationRecord("OVERRIDE", "analyst", { ...target, stance: null });
+  if (!before) {
+    return operationRecord("OVERRIDE", "analyst", {
+      ...target,
+      stance: after.stance,
+      evidence: after,
+    });
   }
-  return entries;
+  if (before.stance === after.stance) return null;
+  if (after.stance === "neutral") {
+    const offCanvas = after.off_canvas;
+    return operationRecord("SET_ASIDE", "analyst", { ...target, aside: true, offCanvas });
+  }
+  if (before.stance === "neutral" && before.prior_stance === after.stance) {
+    return operationRecord("SET_ASIDE", "analyst", { ...target, aside: false });
+  }
+  return operationRecord("OVERRIDE", "analyst", { ...target, stance: after.stance });
 }
 
 export function curationRecords(
   resultId: string,
   previous: OperationResultPayload | null,
-  next: OperationResultPayload,
+  next: StancePayload,
 ): OperationRecord[] {
-  if (!previous) return [];
-  const before = new Map(stanceEntries(previous).map((e) => [`${e.claimId}:${e.evidenceKey}`, e]));
-  const records: OperationRecord[] = [];
-  for (const entry of stanceEntries(next)) {
-    const prior = before.get(`${entry.claimId}:${entry.evidenceKey}`);
-    if (!prior || prior.stance === entry.stance) continue;
-    const base = { resultId, claimId: entry.claimId, evidenceKey: entry.evidenceKey };
-    if (entry.stance === "neutral") {
-      records.push(operationRecord("SET_ASIDE", "analyst", { ...base, aside: true }));
-    } else if (prior.stance === "neutral" && prior.prior === entry.stance) {
-      records.push(operationRecord("SET_ASIDE", "analyst", { ...base, aside: false }));
-    } else {
-      records.push(operationRecord("OVERRIDE", "analyst", { ...base, stance: entry.stance }));
-    }
-  }
-  return records;
+  if (!isStancePayload(previous)) return [];
+  const evidenceBefore = new Map(claimsOf(previous).map((c) => [c.id, c.pieces]));
+  return claimsOf(next).flatMap(({ id: claimId, pieces }) => {
+    const before = new Map(evidenceBefore.get(claimId)?.map((p) => [pieceKey(p), p]));
+    const after = new Map(pieces.map((p) => [pieceKey(p), p]));
+    return [...new Set([...before.keys(), ...after.keys()])].flatMap((evidenceKey) => {
+      const target = { resultId, claimId, evidenceKey };
+      return curationRecord(target, before.get(evidenceKey), after.get(evidenceKey)) ?? [];
+    });
+  });
 }

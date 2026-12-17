@@ -7,14 +7,15 @@ from pathlib import Path
 from docling.datamodel.base_models import DocumentStream, InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions
 from docling.document_converter import DocumentConverter, PdfFormatOption
-from docling_core.types.doc import (
-    DocItemLabel,
+from docling_core.types.doc.document import (
+    DocItem,
     DoclingDocument,
     PictureItem,
     SectionHeaderItem,
     TableItem,
     TextItem,
 )
+from docling_core.types.doc.labels import DocItemLabel
 from groundwork_shared.blocks import (
     BoundingBox,
     ParsedBlock,
@@ -72,7 +73,6 @@ def get_converter() -> DocumentConverter:
         options = PdfPipelineOptions()
         options.do_ocr = False
         options.do_table_structure = True
-        options.table_structure_options.do_cell_matching = True
         artifacts = os.getenv("DOCLING_ARTIFACTS_PATH")
         if artifacts:
             options.artifacts_path = Path(artifacts)
@@ -130,8 +130,9 @@ def _walk(document: DoclingDocument) -> list[_Item]:
     section_stack: list[tuple[int, str]] = []
 
     for element, _ in document.iterate_items(with_groups=False):
-        label = getattr(element, "label", None)
-        kind = _LABEL_KINDS.get(label)
+        if not isinstance(element, DocItem):
+            continue
+        kind = _LABEL_KINDS.get(element.label)
         if kind is None:
             continue
 
@@ -191,9 +192,8 @@ def _table_markdown_lines(lines: list[str]) -> tuple[list[str], bool]:
 
 
 def _table_markdown(table: TableItem, document: DoclingDocument) -> tuple[str, bool]:
-    lines, truncated = _table_markdown_lines(
-        table.export_to_markdown(document).strip().splitlines()
-    )
+    exported = table.export_to_markdown(document).strip().splitlines()
+    lines, truncated = _table_markdown_lines([line for line in exported if line.startswith("|")])
     return "\n".join(lines), truncated
 
 

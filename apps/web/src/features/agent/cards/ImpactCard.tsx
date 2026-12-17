@@ -1,7 +1,7 @@
 import type { EvidencePiece, EvidenceStance, ImpactPayload } from "@/lib/types";
 import { Card } from "./primitives";
 import { ThemeStrip } from "./ThemeStrip";
-import { pieceKey } from "@/features/workspace/piece-key";
+import { pieceKey } from "@/lib/evidence";
 import { EvidenceRow } from "./claim-view";
 
 const IMPACT_LABELS: Partial<Record<EvidenceStance, string>> = {
@@ -40,7 +40,7 @@ function Column({
 export function ImpactCard({ payload, corpusId }: { payload: ImpactPayload; corpusId: string }) {
   const affected = payload.strengthens.length + payload.weakens.length;
   return (
-    <Card title="Evidence impact" accent="--color-grounds">
+    <Card title="Evidence impact">
       <p className="text-[9px] leading-relaxed text-muted-foreground/70">
         {affected > 0
           ? `This evidence bears on ${affected} of ${payload.evidence_pool_size} nearby corpus claims.`

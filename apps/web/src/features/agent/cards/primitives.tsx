@@ -26,7 +26,6 @@ export function Card({
   children,
 }: {
   title: string;
-  accent?: string;
   count?: number;
   children: ReactNode;
 }) {
@@ -44,48 +43,6 @@ export function Card({
         )}
       </div>
       <div className="space-y-2.5">{children}</div>
-    </div>
-  );
-}
-
-export function Meter({
-  label,
-  value,
-  colorVar,
-  delayMs = 0,
-  strong = false,
-}: {
-  label?: string;
-  value: number;
-  colorVar?: string;
-  delayMs?: number;
-  strong?: boolean;
-}) {
-  const pct = Math.round(value * 100);
-  return (
-    <div className="flex items-center gap-2">
-      {label && (
-        <span
-          className={`w-[68px] shrink-0 truncate text-[10px] ${strong ? "font-medium text-foreground/80" : "text-muted-foreground"}`}
-        >
-          {label}
-        </span>
-      )}
-      <div className={`${strong ? "h-2" : "h-1.5"} flex-1 overflow-hidden rounded-full bg-muted`}>
-        <div
-          className="gw-grow-bar h-full rounded-full"
-          style={{
-            width: `${pct}%`,
-            background: `var(${colorVar ?? "--color-primary"})`,
-            animationDelay: `${delayMs}ms`,
-          }}
-        />
-      </div>
-      <span
-        className={`w-8 shrink-0 text-right text-[10px] tabular-nums ${strong ? "font-medium text-foreground/80" : "text-muted-foreground/70"}`}
-      >
-        {pct}%
-      </span>
     </div>
   );
 }

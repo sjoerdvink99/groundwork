@@ -43,15 +43,12 @@ export function computeVisibleEdgeLabels(
 ): Set<string> {
   const visible = new Set<string>();
   if (zoom <= 0) return visible;
-  // Before node geometry is known, keep every label visible rather than flashing them off.
   if (nodes.length === 0) {
     for (const edge of edges) visible.add(edge.id);
     return visible;
   }
 
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  // Nodes live in flow space and grow with zoom; labels stay a constant on-screen size.
-  // Working in screen space (flow * zoom) makes labels reappear as zooming spreads nodes apart.
   const nodeBoxes = nodes.map((n) => ({
     x: n.x * zoom,
     y: n.y * zoom,

@@ -34,10 +34,9 @@ interface Props {
   onSelect: (attr: AttrId) => void;
   openUp?: boolean;
   className?: string;
-  style?: React.CSSProperties;
 }
 
-export function AxisControl({ axis, current, options, onSelect, openUp, className, style }: Props) {
+export function AxisControl({ axis, current, options, onSelect, openUp, className }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useOutsideClose(open, () => setOpen(false));
   const label = options.find((o) => o.id === current)?.label ?? "—";
@@ -47,7 +46,7 @@ export function AxisControl({ axis, current, options, onSelect, openUp, classNam
       : `left-1/2 -translate-x-1/2 ${openUp ? "bottom-7" : "top-7"}`;
 
   return (
-    <div ref={rootRef} className={`absolute z-20 ${className ?? ""}`} style={style}>
+    <div ref={rootRef} className={`absolute z-20 ${className ?? ""}`}>
       <button
         onClick={(e) => {
           e.stopPropagation();
@@ -101,17 +100,16 @@ interface ColorProps {
   onSelect: (channel: ColorChannel) => void;
   openUp?: boolean;
   className?: string;
-  style?: React.CSSProperties;
 }
 
-export function ColorControl({ current, options, onSelect, openUp, className, style }: ColorProps) {
+export function ColorControl({ current, options, onSelect, openUp, className }: ColorProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useOutsideClose(open, () => setOpen(false));
   const active = isAttributeChannel(current);
   const label = active ? (options.find((o) => o.id === current)?.label ?? "—") : "None";
 
   return (
-    <div ref={rootRef} className={`absolute z-20 ${className ?? ""}`} style={style}>
+    <div ref={rootRef} className={`absolute z-20 ${className ?? ""}`}>
       <button
         onClick={(e) => {
           e.stopPropagation();

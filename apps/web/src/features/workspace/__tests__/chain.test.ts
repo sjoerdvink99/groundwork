@@ -40,8 +40,6 @@ function evidencePayload(
   return {
     type: "evidence",
     hypothesis: { id: hypothesisId, text: "H" },
-    support_count: supporting.length,
-    attack_count: opposing.length,
     supporting,
     opposing,
     evidence_pool_size: supporting.length + opposing.length,
@@ -81,8 +79,6 @@ describe("selectChainPieces", () => {
         {
           id: "h2",
           text: "H2",
-          support_count: 1,
-          attack_count: 0,
           supporting: [piece("a", "support", 0.2)],
           opposing: [],
         },

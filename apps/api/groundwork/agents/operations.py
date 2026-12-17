@@ -1,4 +1,3 @@
-import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,7 +24,7 @@ from groundwork.agents.handles import (
     build_handle_table,
     load_arguments,
 )
-from groundwork.agents.parsing import extract_json_array
+from groundwork.agents.parsing import extract_json_array, indexed_items, text_field
 from groundwork.llm.provider import LLMProvider
 from groundwork.llm.types import LlmMessage
 from groundwork.repositories.models import (
@@ -97,34 +96,22 @@ class OperationOutcome:
 
 
 async def compute_gaps(ids: list[UUID], session: AsyncSession) -> list[dict[str, Any]]:
-    warrants, rebuttals = await asyncio.gather(
-        session.execute(select(WarrantModel).where(WarrantModel.argument_id.in_(ids))),
-        session.execute(
-            select(RebuttalModel).where(
-                RebuttalModel.argument_id.in_(ids), RebuttalModel.addressed == "no"
-            )
-        ),
+    warrants = await session.execute(
+        select(WarrantModel).where(WarrantModel.argument_id.in_(ids)).order_by(WarrantModel.id)
+    )
+    rebuttals = await session.execute(
+        select(RebuttalModel)
+        .where(RebuttalModel.argument_id.in_(ids), RebuttalModel.addressed == "no")
+        .order_by(RebuttalModel.id)
+    )
+    backings = await session.execute(
+        select(BackingModel.argument_id).where(BackingModel.argument_id.in_(ids))
     )
     warrant_rows = list(warrants.scalars().all())
     rebuttal_rows = list(rebuttals.scalars().all())
 
     warrant_argument_ids = {w.argument_id for w in warrant_rows}
-    warrant_ids = [w.id for w in warrant_rows]
-
-    backing_counts: dict[UUID, int] = {}
-    if warrant_ids:
-        backing_rows = (
-            (
-                await session.execute(
-                    select(BackingModel).where(BackingModel.warrant_id.in_(warrant_ids))
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for b in backing_rows:
-            if b.warrant_id is not None:
-                backing_counts[b.warrant_id] = backing_counts.get(b.warrant_id, 0) + 1
+    backed_argument_ids = set(backings.scalars().all())
 
     items: list[dict[str, Any]] = []
     for arg_id in ids:
@@ -137,7 +124,7 @@ async def compute_gaps(ids: list[UUID], session: AsyncSession) -> list[dict[str,
                 }
             )
     for w in warrant_rows:
-        if backing_counts.get(w.id, 0) == 0:
+        if w.argument_id not in backed_argument_ids:
             items.append(
                 {
                     "argument_id": str(w.argument_id),
@@ -398,7 +385,7 @@ def _weakness_items(
                 "handle": table.tag_for(UUID(r["argument_id"])) or "",
                 "argument_id": r["argument_id"],
                 "component_type": crit["type"] if crit else None,
-                "title": f"Fragile — rests on a {crit['type']}" if crit else "Fragile argument",
+                "title": "Fragile argument",
                 "detail": crit["reason"] if crit else "Depends on a single component.",
                 "robustness": r["robustness"],
                 "rank": _WEAKNESS_ORDER["linchpin"],
@@ -409,6 +396,7 @@ def _weakness_items(
         items.append(
             {
                 "kind": "counter",
+                "handle": c["handle"],
                 "counter_argument_id": c["argument_id"],
                 "title": "Corpus counter-evidence",
                 "detail": c["claim_text"][:200],
@@ -453,14 +441,10 @@ async def _complete_json_array(
         LlmMessage(role="system", content=system),
         LlmMessage(role="user", content=user),
     ]
-    try:
-        resp = await provider.complete_with_tools(messages, [], temperature=0.2)
-    except Exception as exc:
-        logger.warning("%s_generation_failed error=%s", label, exc)
-        return []
-    parsed = extract_json_array(resp.content)
+    content = await provider.complete(messages, temperature=0.2)
+    parsed = extract_json_array(content)
     if parsed is None:
-        logger.warning("%s_generation_unparseable content=%r", label, resp.content[:200])
+        logger.warning("%s_generation_unparseable content=%r", label, content[:200])
         return []
     return [entry for entry in parsed if isinstance(entry, dict)]
 
@@ -480,17 +464,10 @@ def coerce_claim_candidates(
 ) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     for entry in parsed:
-        text = str(entry.get("text", "")).strip()
+        text = text_field(entry, "text")
         if not text:
             continue
-        handles: list[str] = []
-        for idx in entry.get("supporting", []):
-            try:
-                pos = int(idx)
-            except (TypeError, ValueError):
-                continue
-            if 1 <= pos <= len(evidence):
-                handles.append(evidence[pos - 1][0])
+        handles = indexed_items(entry, "supporting", [handle for handle, _ in evidence])
         proposal = Proposal(
             kind=NodeKind.CLAIM,
             text=text,
@@ -502,7 +479,7 @@ def coerce_claim_candidates(
         candidates.append(
             {
                 "text": text,
-                "warrant": str(entry.get("warrant", "")).strip()[:240],
+                "warrant": text_field(entry, "warrant")[:240],
                 "supporting": handles,
                 **fields,
             }
@@ -559,23 +536,16 @@ def coerce_rebuttal_candidates(
 ) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     for entry in parsed:
-        text = str(entry.get("text", "")).strip()
+        text = text_field(entry, "text")
         if not text:
             continue
-        level = str(entry.get("attack_level", "")).strip().lower()
+        level = text_field(entry, "attack_level").lower()
         if level not in _ATTACK_LEVELS:
             level = "claim"
-        target = str(entry.get("target", "")).strip().upper()
+        target = text_field(entry, "target").upper()
         if target not in target_tags:
             target = target_tags[0] if target_tags else ""
-        grounded: list[str] = []
-        for idx in entry.get("grounded_in", []):
-            try:
-                pos = int(idx)
-            except (TypeError, ValueError):
-                continue
-            if 1 <= pos <= len(counter_handles):
-                grounded.append(counter_handles[pos - 1])
+        grounded = indexed_items(entry, "grounded_in", counter_handles)
         links = [ProposalLink(EdgeKind.REBUTS, NodeKind.REBUTTAL, NodeKind(level), target)]
         links.extend(
             ProposalLink(EdgeKind.DRAWS_ON, NodeKind.REBUTTAL, NodeKind.CLAIM, h) for h in grounded
@@ -638,7 +608,7 @@ def coerce_completion_candidates(
     filled: set[int] = set()
     candidates: list[dict[str, Any]] = []
     for entry in parsed:
-        text = str(entry.get("text", "")).strip()
+        text = text_field(entry, "text")
         if not text:
             continue
         try:
@@ -823,8 +793,7 @@ def _weakness_section(items: list[dict[str, Any]]) -> str:
     if not items:
         lines.append("No structural, robustness, or counter-evidence weaknesses detected.")
     for it in items:
-        handle = it.get("handle") or (it.get("counter_argument_id", "")[:8])
-        lines.append(f"{handle} [{it['kind']}] {it['title']} — {it['detail'][:120]}")
+        lines.append(f"{it['handle']} [{it['kind']}] {it['title']} — {it['detail'][:120]}")
     return "\n".join(lines)
 
 
@@ -875,6 +844,7 @@ async def run_inquiry(
     question = (hint or "").strip()
     selected = list(ctx.selected_argument_ids)
     retrieved: list[UUID] = []
+    retrieval_failed = False
     if question and not selected:
         try:
             retrieved = await semantic_search(
@@ -882,6 +852,7 @@ async def run_inquiry(
             )
         except Exception as exc:
             logger.warning("inquire_retrieval_failed error=%s", exc)
+            retrieval_failed = True
 
     pool: list[UUID] = []
     for aid in [*selected, *retrieved]:
@@ -896,7 +867,11 @@ async def run_inquiry(
     outcome = OperationOutcome(handles=table, argument_ids=table.argument_ids())
     outcome.payload = {"type": "inquire", "question": question, "sources": sources}
     if not arguments:
-        outcome.results_context = "No arguments in the corpus matched this question."
+        outcome.results_context = (
+            "The corpus search failed, so it is unknown whether relevant arguments exist."
+            if retrieval_failed
+            else "No arguments in the corpus matched this question."
+        )
     added = max(len(pool) - len(selected), 0)
     outcome.reasoning.append(
         f"Grounded the question in {len(arguments)} argument"
@@ -915,8 +890,8 @@ async def run_operation(
     if operation == OperationType.INQUIRE:
         return await run_inquiry(ctx, hint)
 
-    arg_ids = list(ctx.selected_argument_ids)
-    arguments = await load_arguments(arg_ids, ctx)
+    arguments = await load_arguments(list(ctx.selected_argument_ids), ctx)
+    arg_ids = [arg.id for arg in arguments]
     table = build_handle_table(arguments)
     n = len(arguments)
     outcome = OperationOutcome(handles=table, argument_ids=table.argument_ids())
@@ -951,15 +926,15 @@ async def run_operation(
         return outcome
 
     if operation == OperationType.WEAKNESS:
-        gaps, counter_models = await asyncio.gather(
-            compute_gaps(arg_ids, ctx.session),
-            adversarial_counters(arguments, ctx),
-        )
+        gaps = await compute_gaps(arg_ids, ctx.session)
+        counter_models = await adversarial_counters(arguments, ctx)
+        table = build_handle_table(arguments + counter_models)
+        outcome.handles = table
         counters = _counter_rows(counter_models, table)
         items = _weakness_items(gaps, structural_robustness(arguments), counters, table)
         outcome.payload = {"type": "weakness", "items": items}
         outcome.results_context = _weakness_section(items)
-        outcome.argument_ids = table.argument_ids() + [c.id for c in counter_models]
+        outcome.argument_ids = table.argument_ids()
         outcome.reasoning.append(
             f"Combined structural gaps, fragile arguments, and corpus counter-evidence "
             f"into {len(items)} ranked vulnerabilit{'y' if len(items) == 1 else 'ies'}"

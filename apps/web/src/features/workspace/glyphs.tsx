@@ -156,17 +156,19 @@ export function ClaimTallies({
   const margin = (c: { supportCount: number; attackCount: number }) =>
     c.supportCount - c.attackCount;
   const ranked = [...claims].sort((a, b) => margin(b) - margin(a));
-  const leaderId = ranked[0].id;
+  const lead = margin(ranked[0]);
+  const runnerUp = ranked[1] ? margin(ranked[1]) : 0;
+  const leaderId = lead > 0 && lead > runnerUp ? ranked[0].id : null;
   return (
     <div className="space-y-1" style={{ width }} role="img" aria-label="Claim support comparison">
-      {ranked.slice(0, 4).map((claim) => {
+      {ranked.map((claim) => {
         const bearing = claim.supportCount > 0 || claim.attackCount > 0;
         return (
           <div
             key={claim.id}
             className="flex items-center gap-1.5"
             title={`${claim.text} — ${claim.supportCount} supporting, ${claim.attackCount} opposing`}
-            style={{ opacity: claim.id === leaderId ? 1 : 0.55 }}
+            style={{ opacity: leaderId === null || claim.id === leaderId ? 1 : 0.55 }}
           >
             <span className="w-[92px] truncate text-[10px] leading-tight text-foreground/80">
               {gist(claim.text, 3)}

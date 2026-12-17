@@ -17,6 +17,7 @@ from groundwork_shared.enums import (
     ValidationStatus,
     WarrantType,
 )
+from groundwork_shared.grammar import EdgeKind
 from pydantic import BaseModel, Field
 
 
@@ -189,10 +190,6 @@ class PipelineRunRead(BaseModel):
     metrics: dict = Field(default_factory=dict)
 
 
-class PipelineTriggerRequest(BaseModel):
-    pass
-
-
 class ToulminComponentNode(BaseModel):
     id: UUID
     component_type: Literal["claim", "grounds", "warrant", "backing", "qualifier", "rebuttal"]
@@ -213,27 +210,10 @@ class ToulminComponentNode(BaseModel):
     projection_y: float | None = None
 
 
-ToulminEdgeType = Literal[
-    "GROUNDS_FOR",
-    "WARRANTS",
-    "DRAWS_ON",
-    "MEMBER_OF",
-    "BACKS",
-    "QUALIFIES",
-    "REBUTS",
-    "UNDERMINES",
-    "CORROBORATES",
-    "REPLICATES",
-    "REFINES",
-    "CONTENDS",
-    "SIMILAR",
-]
-
-
 class ToulminComponentEdge(BaseModel):
     source_id: UUID
     target_id: UUID
-    edge_type: ToulminEdgeType
+    edge_type: EdgeKind
 
 
 class TopicCluster(BaseModel):

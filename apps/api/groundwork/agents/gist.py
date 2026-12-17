@@ -40,8 +40,8 @@ async def summarize_cluster(label: str, texts: Sequence[str], provider: LLMProvi
         LlmMessage(role="user", content=_user_turn(label, texts)),
     ]
     try:
-        resp = await provider.complete_with_tools(messages, [], temperature=0.0, max_tokens=60)
+        content = await provider.complete(messages, temperature=0.0, max_tokens=60)
     except Exception as exc:
         logger.warning("gist_failed error=%s", exc)
         return ""
-    return clean_gist(resp.content)
+    return clean_gist(content)

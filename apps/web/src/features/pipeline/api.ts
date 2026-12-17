@@ -25,15 +25,6 @@ export function useTriggerPipeline(corpusId: string) {
   });
 }
 
-export function usePipelineRun(runId: string | null) {
-  return useQuery({
-    queryKey: ["pipeline", runId],
-    queryFn: () => fetchJson<PipelineRun>(`${BASE}/pipeline/${runId}`),
-    enabled: Boolean(runId),
-    refetchInterval: (query) => (isRunActive(query.state.data) ? POLL_MS : false),
-  });
-}
-
 export function useLatestPipelineRun(corpusId: string) {
   const qc = useQueryClient();
   const query = useQuery({
@@ -53,6 +44,8 @@ export function useLatestPipelineRun(corpusId: string) {
     void qc.invalidateQueries({ queryKey: ["argument-graph", corpusId] });
     void qc.invalidateQueries({ queryKey: ["documents", corpusId] });
     void qc.invalidateQueries({ queryKey: ["corpora", corpusId] });
+    void qc.invalidateQueries({ queryKey: ["document-reader"] });
+    void qc.invalidateQueries({ queryKey: ["corpus-search", corpusId] });
   }, [stage, corpusId, qc]);
 
   return query;

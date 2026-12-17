@@ -32,7 +32,9 @@ export function buildReport(metrics: RunMetrics): ReportLine[] {
     lines.push({
       label: "Segments",
       value: String(segments),
-      hint: metrics.segments?.evidence ? `${metrics.segments.evidence} tables or figures` : undefined,
+      hint: metrics.segments?.evidence
+        ? `${metrics.segments.evidence} tables or figures`
+        : undefined,
     });
   }
   if (classified) {

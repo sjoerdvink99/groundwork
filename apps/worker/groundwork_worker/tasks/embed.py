@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import uuid
 from datetime import date
 from typing import Any
@@ -22,8 +21,6 @@ from groundwork_worker.progress import (
     publish_event,
 )
 
-logger = logging.getLogger(__name__)
-
 COMPONENT_RELATIONSHIPS: tuple[tuple[str, str], ...] = (
     ("claim", "claims"),
     ("grounds", "grounds"),
@@ -43,6 +40,8 @@ _FACETS: dict[str, tuple[str, ...]] = {
 }
 
 _LOADED = [relationship for _, relationship in COMPONENT_RELATIONSHIPS] + ["document"]
+
+UPSERT_BATCH_SIZE = 256
 
 
 def _scalar(value: Any) -> Any:
@@ -141,7 +140,11 @@ async def embed_document(argument_ids: list[str], corpus_id: str, run_id: str) -
             )
             for (component_type, component, arg), vector in zip(components, vectors)
         ]
-        await qdrant.upsert(collection_name=COMPONENTS_COLLECTION, points=points)
+        for start in range(0, len(points), UPSERT_BATCH_SIZE):
+            await qdrant.upsert(
+                collection_name=COMPONENTS_COLLECTION,
+                points=points[start : start + UPSERT_BATCH_SIZE],
+            )
 
     await _update_progress(run_id)
 
@@ -153,7 +156,9 @@ async def _update_progress(run_id: str) -> None:
     async with get_session() as session:
         async with session.begin():
             result = await session.execute(
-                select(PipelineRunModel).where(PipelineRunModel.id == uuid.UUID(run_id))
+                select(PipelineRunModel)
+                .where(PipelineRunModel.id == uuid.UUID(run_id))
+                .with_for_update()
             )
             run = result.scalar_one_or_none()
             if not run:

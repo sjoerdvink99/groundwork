@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import uuid
 
 import hdbscan
@@ -11,11 +10,7 @@ from openai import APIConnectionError, APITimeoutError, InternalServerError, Rat
 from sqlalchemy import delete, select, update
 
 from groundwork_worker._db import get_session
-from groundwork_worker._qdrant import (
-    COMPONENTS_COLLECTION,
-    component_filter,
-    get_qdrant_client,
-)
+from groundwork_worker._qdrant import scroll_components
 from groundwork_worker.app import celery_app
 from groundwork_worker.llm import (
     LlmBackend,
@@ -26,8 +21,6 @@ from groundwork_worker.llm import (
 from groundwork_worker.progress import RedisReporter, mark_stage
 from groundwork_worker.prompts.cluster_labels import build_cluster_labels_prompt
 from groundwork_worker.prompts.schemas import ClusterLabelsOutput
-
-logger = logging.getLogger(__name__)
 
 _MIN_POINTS = 5
 _LABEL_SAMPLES = 3
@@ -58,26 +51,6 @@ def cluster_claims(self, run_id: str, corpus_id: str, session_id: str | None = N
 async def _cluster_and_mark(run_id: str, corpus_id: str, session_id: str | None) -> None:
     await mark_stage(run_id, PipelineStage.CLUSTERING, 0.7)
     await cluster_corpus(corpus_id, session_id=session_id)
-
-
-async def _scroll_points(corpus_id: str) -> list:
-    qdrant = get_qdrant_client()
-    points: list = []
-    offset = None
-    while True:
-        batch, next_offset = await qdrant.scroll(
-            collection_name=COMPONENTS_COLLECTION,
-            scroll_filter=component_filter(corpus_id, "claim"),
-            with_vectors=True,
-            with_payload=True,
-            limit=1000,
-            offset=offset,
-        )
-        points.extend(batch)
-        if next_offset is None:
-            break
-        offset = next_offset
-    return points
 
 
 def _assign_clusters(points: list, min_cluster_size: int, umap_components: int) -> dict[int, list]:
@@ -175,7 +148,7 @@ async def cluster_corpus(corpus_id: str, session_id: str | None = None) -> None:
     config = extraction_config(session_id)
     corpus_uuid = uuid.UUID(corpus_id)
 
-    points = await _scroll_points(corpus_id)
+    points = await scroll_components(corpus_id, "claim")
     if len(points) < _MIN_POINTS:
         return
 
@@ -209,7 +182,7 @@ async def cluster_corpus(corpus_id: str, session_id: str | None = None) -> None:
     )
 
     async with get_session() as session:
-        corpus_claim_ids = [uuid.UUID(p.id) for p in points]
+        corpus_claim_ids = [uuid.UUID(str(p.id)) for p in points]
         await session.execute(
             update(ClaimModel)
             .where(ClaimModel.id.in_(corpus_claim_ids))

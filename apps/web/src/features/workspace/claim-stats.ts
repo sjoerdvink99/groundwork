@@ -1,9 +1,13 @@
+import { claimsOf, isStancePayload, pieceKey, tallyOf } from "@/lib/evidence";
+import type { EvidenceStance } from "@/lib/types";
 import type { WorkspaceResult } from "@/stores/workspace-store";
 
 export interface ClaimStats {
   resultId: string;
+  testedText: string;
   supportCount: number;
   attackCount: number;
+  stances: Map<string, EvidenceStance>;
   matchSignature: string;
   argumentIds: string[];
 }
@@ -13,26 +17,18 @@ const CLAIM_OPERATIONS = new Set(["evidence", "weigh", "impact"]);
 export function latestClaimStats(results: WorkspaceResult[]): Map<string, ClaimStats> {
   const stats = new Map<string, ClaimStats>();
   for (const result of results) {
-    const payload = result.payload;
-    if (!payload) continue;
-    if (payload.type === "evidence") {
-      stats.set(payload.hypothesis.id, {
+    if (!isStancePayload(result.payload)) continue;
+    for (const claim of claimsOf(result.payload)) {
+      const tally = tallyOf(claim.pieces);
+      stats.set(claim.id, {
         resultId: result.id,
-        supportCount: payload.supporting.length,
-        attackCount: payload.opposing.length,
+        testedText: claim.text,
+        supportCount: tally.support,
+        attackCount: tally.attack,
+        stances: new Map(claim.pieces.map((p) => [pieceKey(p), p.stance])),
         matchSignature: result.matchSignature ?? "",
         argumentIds: result.argumentIds,
       });
-    } else if (payload.type === "weigh") {
-      for (const claim of payload.hypotheses) {
-        stats.set(claim.id, {
-          resultId: result.id,
-          supportCount: claim.supporting.length,
-          attackCount: claim.opposing.length,
-          matchSignature: result.matchSignature ?? "",
-          argumentIds: result.argumentIds,
-        });
-      }
     }
   }
   return stats;

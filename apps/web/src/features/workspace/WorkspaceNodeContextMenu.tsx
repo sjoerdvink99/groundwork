@@ -25,7 +25,7 @@ import type { ToulminComponentType } from "@/lib/types";
 import type { Assessment } from "@/stores/workspace-store";
 import { ASSESSMENT_STYLES } from "./assessments";
 import { OperationMenuItems } from "./OperationMenuItems";
-import type { CanvasNode } from "./WorkspaceCanvas";
+import type { CanvasNode } from "./canvas-node";
 
 const ASSESSMENTS: Assessment[] = ["confirmed", "questioned", "rejected"];
 

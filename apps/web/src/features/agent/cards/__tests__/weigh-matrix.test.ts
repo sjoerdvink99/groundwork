@@ -1,3 +1,4 @@
+import { tallyOf } from "@/lib/evidence";
 import { describe, expect, it } from "vitest";
 import { buildMatrixRows, type MatrixHypothesis } from "../weigh-matrix";
 
@@ -9,18 +10,11 @@ function hypothesis(
     confidence?: number;
   }[],
 ): MatrixHypothesis {
-  let supportCount = 0;
-  let attackCount = 0;
-  for (const p of pieces) {
-    if (p.stance === "support") supportCount += 1;
-    else if (p.stance === "attack") attackCount += 1;
-  }
   return {
     id,
     label: id.toUpperCase(),
     text: `claim ${id}`,
-    supportCount,
-    attackCount,
+    tally: tallyOf(pieces),
     pieces: pieces.map((p) => ({
       argument_id: p.argument_id,
       text: `evidence ${p.argument_id}`,
@@ -106,18 +100,11 @@ describe("component-level matrix rows", () => {
       stance: "support" | "attack" | "neutral";
     }[],
   ): MatrixHypothesis {
-    let supportCount = 0;
-    let attackCount = 0;
-    for (const p of pieces) {
-      if (p.stance === "support") supportCount += 1;
-      else if (p.stance === "attack") attackCount += 1;
-    }
     return {
       id,
       label: id.toUpperCase(),
       text: `claim ${id}`,
-      supportCount,
-      attackCount,
+      tally: tallyOf(pieces),
       pieces: pieces.map((p) => ({
         argument_id: "shared-argument",
         component_id: p.component_id,

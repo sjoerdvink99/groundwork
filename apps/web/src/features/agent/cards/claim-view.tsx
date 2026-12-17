@@ -7,7 +7,7 @@ import { useArgumentDetailStore } from "@/stores/argument-detail-store";
 import { useWorkspaceStore, type Assessment } from "@/stores/workspace-store";
 import { ASSESSMENT_STYLES } from "@/features/workspace/assessments";
 import { addComponents, addGenerated } from "@/features/workspace/add";
-import { pieceKey } from "@/features/workspace/piece-key";
+import { pieceKey } from "@/lib/evidence";
 import { ThemeChip } from "./ThemeStrip";
 import { NEXT_STANCE, tallyTier } from "./stance";
 

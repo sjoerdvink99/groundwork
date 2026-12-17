@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { immer } from "zustand/middleware/immer";
 import type { OperationType } from "@/lib/operations";
-import type { OperationResultPayload, ToulminEdgeType } from "@/lib/types";
+import type { StancePayload } from "@/lib/evidence";
+import type { EvidenceStance, OperationResultPayload, ToulminEdgeType } from "@/lib/types";
 import {
   applyOperation,
   curationRecords,
@@ -16,6 +17,7 @@ import {
   type OperationRecord,
   type PromoteLink,
   type SemanticGroup,
+  type StanceTarget,
   type Workspace,
   type WorkspaceNodeInput,
   type WorkspaceResult,
@@ -36,6 +38,7 @@ export type {
   OperationRecord,
   PromoteLink,
   SemanticGroup,
+  StanceTarget,
   ThemeNode,
   Workspace,
   WorkspaceNode,
@@ -112,8 +115,11 @@ export interface OperationRequest {
   authoredClaims?: { id: string; text: string }[];
   pillIds?: string[];
   materializeChain?: boolean;
-  position?: { x: number; y: number };
 }
+
+type ResultPatch = Partial<
+  Pick<WorkspaceResult, "text" | "reasoning" | "citationMap" | "payload" | "status">
+>;
 
 interface WorkspaceState {
   workspaces: Record<string, Workspace>;
@@ -165,14 +171,13 @@ interface WorkspaceState {
   expandArgument: (corpusId: string, argumentId: string, shiftNodeIds: string[]) => void;
   moveCollapsedArgument: (corpusId: string, argumentId: string, x: number, y: number) => void;
   addResult: (corpusId: string, result: Omit<WorkspaceResult, "id">) => string;
-  updateResult: (corpusId: string, id: string, patch: Partial<WorkspaceResult>) => void;
-  curateResult: (corpusId: string, id: string, payload: OperationResultPayload) => void;
+  updateResult: (corpusId: string, id: string, patch: ResultPatch) => void;
+  curateResult: (corpusId: string, id: string, payload: StancePayload) => void;
+  setStance: (corpusId: string, target: StanceTarget, stance: EvidenceStance) => void;
   moveResult: (corpusId: string, id: string, x: number, y: number) => void;
   removeResult: (corpusId: string, id: string) => void;
   clear: (corpusId: string) => void;
 }
-
-const LOG_LIMIT = 500;
 
 function ensureWorkspace(state: WorkspaceState, corpusId: string): Workspace {
   const existing = state.workspaces[corpusId];
@@ -182,11 +187,16 @@ function ensureWorkspace(state: WorkspaceState, corpusId: string): Workspace {
   return created;
 }
 
+function recordedResult(ws: Workspace, id: string): WorkspaceResult | undefined {
+  for (const record of ws.log) {
+    if (record.name === "RECORD" && record.params.result.id === id) return record.params.result;
+  }
+}
+
 function dispatch(state: WorkspaceState, corpusId: string, record: OperationRecord): boolean {
   const ws = ensureWorkspace(state, corpusId);
   if (!applyOperation(ws, record)) return false;
   ws.log.push(record);
-  if (ws.log.length > LOG_LIMIT) ws.log = ws.log.slice(-LOG_LIMIT);
   return true;
 }
 
@@ -198,7 +208,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         name: N,
         params: OperationParams[N],
         actor: "analyst" | "agent" = "analyst",
-      ) => set((state) => void dispatch(state, corpusId, operationRecord(name, actor, params)));
+      ) =>
+        set(
+          (state) =>
+            void dispatch(state, corpusId, operationRecord(name, actor, params) as OperationRecord),
+        );
 
       return {
         workspaces: {},
@@ -343,35 +357,30 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         updateResult: (corpusId, id, patch) =>
           set((state) => {
             const ws = state.workspaces[corpusId];
-            if (!ws) return;
-            const result = ws.results.find((r) => r.id === id);
-            if (!result) return;
+            const result = ws?.results.find((r) => r.id === id);
+            if (!ws || !result) return;
             Object.assign(result, patch);
+            const recorded = recordedResult(ws, id);
+            if (recorded) Object.assign(recorded, patch);
             if (patch.status === "done") {
-              result.narrationSignature = verdictSignature(result.payload);
-            }
-            if (patch.status === "done" || patch.status === "error") {
-              const entry = [...ws.log]
-                .reverse()
-                .find(
-                  (r) =>
-                    r.name === "RECORD" && (r.params as OperationParams["RECORD"]).result.id === id,
-                );
-              if (entry) (entry.params as OperationParams["RECORD"]).result = { ...result };
+              result.narrationSignature = verdictSignature((recorded ?? result).payload);
+              if (recorded) recorded.narrationSignature = result.narrationSignature;
             }
           }),
 
         curateResult: (corpusId, id, payload) =>
           set((state) => {
-            const ws = state.workspaces[corpusId];
-            if (!ws) return;
-            const result = ws.results.find((r) => r.id === id);
+            const result = state.workspaces[corpusId]?.results.find((r) => r.id === id);
             if (!result) return;
-            const records = curationRecords(id, result.payload, payload);
-            result.payload = payload;
-            ws.log.push(...records);
-            if (ws.log.length > LOG_LIMIT) ws.log = ws.log.slice(-LOG_LIMIT);
+            for (const record of curationRecords(id, result.payload, payload)) {
+              dispatch(state, corpusId, record);
+            }
           }),
+
+        setStance: (corpusId, target, stance) =>
+          stance === "neutral"
+            ? apply(corpusId, "SET_ASIDE", { ...target, aside: true })
+            : apply(corpusId, "OVERRIDE", { ...target, stance }),
 
         moveResult: (corpusId, id, x, y) =>
           set((state) => {

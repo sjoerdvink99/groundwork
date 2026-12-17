@@ -72,7 +72,7 @@ export function CompleteCard({
 
   if (gaps.length === 0) {
     return (
-      <Card title="Complete argument" accent="--color-warrant">
+      <Card title="Complete argument">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           No structural gaps detected — the selected arguments already carry a warrant, backing, and
           no unaddressed rebuttals.
@@ -85,7 +85,7 @@ export function CompleteCard({
   const undrafted = gaps.filter((g) => !drafted.has(`${g.argument_id}:${g.gap_type}`));
 
   return (
-    <Card title="Complete argument" accent="--color-warrant" count={candidates.length}>
+    <Card title="Complete argument" count={candidates.length}>
       {candidates.length > 0 && (
         <>
           <p className="text-[9px] leading-relaxed text-muted-foreground/70">

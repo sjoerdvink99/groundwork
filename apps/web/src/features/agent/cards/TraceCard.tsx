@@ -33,7 +33,7 @@ export function TraceCard({
 }) {
   if (chains.length === 0) {
     return (
-      <Card title="Inference Chain" accent="--color-claim">
+      <Card title="Inference Chain">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           No claim-bearing arguments in the selection to trace.
         </p>
@@ -41,11 +41,7 @@ export function TraceCard({
     );
   }
   return (
-    <Card
-      title="Inference Chain"
-      accent="--color-claim"
-      count={chains.length > 1 ? chains.length : undefined}
-    >
+    <Card title="Inference Chain" count={chains.length > 1 ? chains.length : undefined}>
       {chains.map((c) => (
         <div key={c.argument_id} className="space-y-1.5">
           {chains.length > 1 && (

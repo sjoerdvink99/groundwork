@@ -1,6 +1,7 @@
 from collections.abc import AsyncGenerator
+from typing import Annotated
 
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from groundwork.infrastructure.database import async_session_factory
@@ -18,6 +19,9 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         except Exception:
             await session.rollback()
             raise
+
+
+DbSession = Annotated[AsyncSession, Depends(get_db, scope="function")]
 
 
 def get_embedding_repo() -> EmbeddingRepository:

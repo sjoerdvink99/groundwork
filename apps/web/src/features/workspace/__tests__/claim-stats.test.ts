@@ -5,8 +5,10 @@ import { leadingClaim, retestOperation, type ClaimStats } from "../claim-stats";
 function stat(resultId: string, supportCount: number, attackCount = 0): ClaimStats {
   return {
     resultId,
+    testedText: "",
     supportCount,
     attackCount,
+    stances: new Map(),
     matchSignature: "",
     argumentIds: [],
   };

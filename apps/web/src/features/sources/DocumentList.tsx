@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Clock, Trash2 } from "lucide-react";
 import type { Document } from "@/lib/types";
 import { useDeleteDocument } from "@/features/corpus/api";
@@ -52,6 +52,15 @@ function DocumentRow({
   const deleteMutation = useDeleteDocument(corpusId);
   const setHoveredDocument = useSelectionStore((s) => s.setHoveredDocument);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      const { hoveredDocumentId } = useSelectionStore.getState();
+      if (hoveredDocumentId === doc.id) setHoveredDocument(null);
+    },
+    [doc.id, setHoveredDocument],
+  );
 
   function handleMouseEnter() {
     timerRef.current = setTimeout(() => setHoveredDocument(doc.id), 2000);
@@ -114,6 +123,11 @@ function DocumentRow({
           </p>
         )}
         <CoverageBar spans={doc.argument_spans} />
+        {deleteMutation.isError && (
+          <p className="text-[10px] text-destructive">
+            Could not delete: {deleteMutation.error.message}
+          </p>
+        )}
       </div>
       <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
         {confirming ? (

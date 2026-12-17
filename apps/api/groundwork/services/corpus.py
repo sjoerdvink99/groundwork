@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from groundwork.domain.entities import CorpusCreate, CorpusRead
 from groundwork.repositories.corpus import CorpusRepository
+from groundwork.repositories.embedding import EmbeddingRepository
 from groundwork.repositories.models import CorpusModel
 
 
@@ -55,6 +56,7 @@ class CorpusService:
         if not corpus:
             return False
         await self._repo.delete(corpus_id)
+        await EmbeddingRepository().delete_corpus(corpus_id)
         return True
 
     def _to_read(self, corpus: CorpusModel, doc_count: int, arg_count: int) -> CorpusRead:

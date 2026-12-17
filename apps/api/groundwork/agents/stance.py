@@ -1,13 +1,10 @@
-import logging
 from dataclasses import dataclass
 
 from groundwork_shared.enums import Stance
 
-from groundwork.agents.parsing import extract_json_array
+from groundwork.agents.parsing import extract_json_array, text_field
 from groundwork.llm.provider import LLMProvider
 from groundwork.llm.types import LlmMessage
-
-logger = logging.getLogger(__name__)
 
 _CLAIM_PREVIEW = 220
 _VALID = {s.value for s in Stance}
@@ -42,6 +39,10 @@ _IMPACT_SYSTEM = (
 )
 
 
+class StanceClassificationError(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True)
 class StanceJudgment:
     stance: Stance
@@ -54,7 +55,7 @@ def _neutral(rationale: str = "Unclassified; treated as neutral.") -> StanceJudg
 
 
 def _coerce(entry: dict) -> StanceJudgment:
-    raw_stance = str(entry.get("stance", "neutral")).strip().lower()
+    raw_stance = text_field(entry, "stance").lower()
     stance = Stance(raw_stance) if raw_stance in _VALID else Stance.NEUTRAL
     try:
         confidence = float(entry.get("confidence", 0.5))
@@ -63,7 +64,7 @@ def _coerce(entry: dict) -> StanceJudgment:
     confidence = max(0.0, min(1.0, confidence))
     if stance == Stance.NEUTRAL:
         confidence = 0.0
-    rationale = str(entry.get("rationale", "")).strip()[:200]
+    rationale = text_field(entry, "rationale")[:200]
     return StanceJudgment(stance=stance, confidence=confidence, rationale=rationale)
 
 
@@ -103,16 +104,10 @@ async def _classify(
         ),
     ]
 
-    try:
-        resp = await provider.complete_with_tools(messages, [], temperature=0.0)
-    except Exception as exc:
-        logger.warning("stance_classify_failed error=%s", exc)
-        return [_neutral() for _ in candidates]
-
-    parsed = extract_json_array(resp.content)
+    content = await provider.complete(messages, temperature=0.0)
+    parsed = extract_json_array(content)
     if parsed is None:
-        logger.warning("stance_classify_unparseable content=%r", resp.content[:200])
-        return [_neutral() for _ in candidates]
+        raise StanceClassificationError(f"unparseable stance reply: {content[:200]!r}")
 
     by_index: dict[int, StanceJudgment] = {}
     for entry in parsed:

@@ -10,11 +10,13 @@ MAX_SEGMENT_WORDS = 380
 OVERLAP_SENTENCES = 1
 
 BOILERPLATE_SECTIONS = re.compile(
-    r"^\s*(references|bibliography|works cited|further reading|acknowledg|"
-    r"table of contents|contents|abbreviations|acronyms|glossary|index|"
-    r"author contributions|conflicts? of interest|competing interests|funding|"
-    r"disclaimer|copyright|about (this|the) (report|publication)|"
-    r"supplementary|appendix [a-z0-9]*\s*[:.]?\s*(references|data|tables?)?\s*$)",
+    r"^\s*(?:(?:\d+(?:\.\d+)*[.):]?|[ivxlc]+[.):])\s+)?"
+    r"(?:(?:references|bibliography|works cited|further reading|table of contents|contents|"
+    r"abbreviations|acronyms|glossary|index|funding|disclaimer|copyright|"
+    r"(?:references|abbreviations|acronyms) and [a-z]+|funding (?:sources?|statement|information)|"
+    r"appendix [a-z0-9]*\s*[:.]?\s*(?:references|data|tables?)?)\s*[:.]?\s*$|"
+    r"acknowledg|author contributions|conflicts? of interest|competing interests|supplementary|"
+    r"about (?:this|the) (?:report|publication))",
     re.IGNORECASE,
 )
 

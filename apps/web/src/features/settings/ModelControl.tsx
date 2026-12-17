@@ -57,6 +57,7 @@ export function ModelControl({ slot, buttonClass, align = "left", estimateCorpus
 
         {status && session && (
           <ProviderEditor
+            key={`${status.provider}|${status.base_url}|${status.model}|${status.configured}`}
             slot={slot}
             status={status}
             defaultOpenaiModel={session.openai_default_model}

@@ -1,228 +1,455 @@
-# Ingestion Pipeline
+\section{Extraction Pipeline Prompts}
+\label{sec:extraction-prompts}
 
-The pipeline transforms raw documents into a structured Toulmin argument graph stored in PostgreSQL and Qdrant. It runs as a Celery chord — all per-document chains execute in parallel, then the corpus chain runs once after all documents complete — or fully in-process via the standalone `groundwork-pipeline` CLI (`make pipeline`), which needs no API or Celery.
+This appendix reproduces the prompts used by the extraction pipeline that builds the corpus graph from raw documents.
+Per-document stages are extraction, implicit-warrant recovery, warrant verification, critical questions and grounds fact-checking.
+Corpus stages are claim coreference, cluster labelling, community summarisation and cross-document relation classification.
+Each stage sends a fixed \emph{system} message, given below, and a per-item \emph{user} message carrying the passage or components under analysis.
+All stages request structured JSON output against a fixed schema, so only the instruction text is shown.
+Em dashes, ellipses and arrows in the source prompts appear here as ASCII equivalents, and nothing else is altered.
 
-```
-Documents (parallel)
-  parse → segment → extract → verify → ground → embed
-                                                    ↓
-                              Corpus (sequential)
-    corefer → similarities → cluster → communities → relate → resolve_temporal → project → complete
-```
+\subsection{Toulmin Extraction}
 
-The pipeline never asks the LLM for numeric confidence scores and never stores any. Quality signals are categorical or structural: `validation_status` on warrants, `is_grounded` on grounds, qualifier strength, backing provenance.
+Applied to every prose passage. The prompt classifies the passage, then returns one entry per distinct claim with a subtype for each role and one temporal scope. Every component must carry a span copied verbatim from the passage, which anchors it to character offsets in the source document. An inferred warrant carries no quote, and that absence records that the warrant was never stated.
 
-Two invariants hold end to end and are the foundation everything else rests on:
+\begin{lstlisting}[style=prompt]
+You are an expert in argumentation analysis using the Toulmin model.
 
-1. **Every block and segment indexes the document text exactly.** `text[char_start:char_end] == text` for every row. There is no fuzzy matching anywhere in the system.
-2. **Every extracted component carries a verbatim quote anchored to those offsets**, except an inferred warrant, whose absent quote is itself the signal that it was never stated.
+You are given one passage from a document. Classify it, then extract every distinct argument it makes.
 
----
+STEP 1 - Classify the passage with `passage_kind`:
 
-## Orchestration
+- argumentative: asserts something and offers reasons or evidence for it
+- descriptive: reports facts, definitions, or context without arguing for a conclusion
+- procedural: describes methods, steps, or how something is done
+- background: motivating or historical framing with no assertion of the author's own
+- boilerplate: front matter, disclaimers, contact details, navigation, reference lists
 
-`run_pipeline` dispatches a Celery chord. Each document gets its own chain; the corpus chain is the chord body and only starts after all document chains succeed. If any stage fails, the `fail_pipeline` errback marks the run `failed` with the exception message. Every Celery task is a thin wrapper around a plain async function (`extract_document`, `cluster_corpus`, …) — the CLI calls those functions directly via `pipeline.py`.
+Only `argumentative` passages yield arguments. For every other kind return an empty `arguments` list.
 
-Task payloads carry **ids, never content**. Parse writes blocks to the database and returns a count; segment reads them back. Nothing large travels through Redis.
+STEP 2 - For an argumentative passage, return one entry in `arguments` per DISTINCT claim.
+Most passages make exactly one claim. Return two or three only when the passage genuinely asserts
+separate conclusions - not when one claim is restated, elaborated, or hedged. Never split a single
+claim's evidence across multiple arguments.
 
----
+The six Toulmin components:
 
-## Live progress
-
-Every stage reports through the `StageReporter` protocol (`reporting.py`) that the CLI's `ConsoleReporter` renders as a bar + counter + eta + detail line. The Celery path uses the **same protocol**: `RedisReporter` (`progress.py`) publishes `stage_started` / `stage_advanced` / `stage_finished` to `pipeline:{run_id}:progress`, carrying `stage`, `done`, `total`, the per-item `detail`, the stage's `elapsed_ms`, and the `document_id` so events from documents running in parallel stay attributable. `GET /pipeline/{run_id}/stream` relays that channel as SSE and closes on `pipeline_done` / `error`.
-
-`mark_stage` is the one place that moves the run forward: it writes `runs.stage` (and, for corpus stages, the milestone `progress`) and publishes `run_stage`. Advance events are throttled to 4/s — the final item of a stage always publishes.
-
-Because stages are now concurrent, `advance` fires as each in-flight item **completes**, not in input order. The counter is exact; the detail line is whichever item finished last.
-
----
-
-## Document Chain
-
-### 1. Parse
-
-Docling converts the file into a layout-aware `DoclingDocument`: reading order, section headings, tables with real row/column structure, captions, footnotes, page numbers and bounding boxes. `docling_parse.py` walks `iterate_items(with_groups=False)`, which already excludes running headers and footers, and emits one `ParsedBlock` per element.
-
-This replaced a flat `pypdfium2` text dump. That dump interleaved multi-column layouts (splicing sentences across the gutter), flattened tables into unassociated number soup, and injected page furniture mid-sentence — so the extractor was frequently given text that was never written, and returned well-formed arguments over it.
-
-Blocks are persisted to `document_blocks` with `ordinal`, `kind`, `text`, `section_path`, `page_no`, `bbox`, `char_start`, `char_end`, and `table_data`. The concatenation of block texts in reading order **is** the canonical document text; it is not stored separately, because blocks are the ledger and a second copy is a second source of truth.
-
-- **Tables** serialize to markdown, capped at `MAX_TABLE_ROWS` by eliding middle rows (header + head + tail + a marker) and setting `truncated`.
-- **Captions** attach by adjacency: a neighbouring `caption` block, or an immediately preceding heading matching `^(table|figure|exhibit|…)`.
-- **Footnotes** attach in two ways, because both layouts occur: the run immediately following a table is consumed as its own, and a bounded document-wide note apparatus is attached to every table. USGS commodity bulletins collect all notes on the last page, and the legend (`e Estimated. E Net exporter. NA Not available.`) is what makes `2024 e` readable in a table two pages earlier.
-- **Pictures** are kept as blocks only when they have a caption, and serve as surrounding context. They never become segments: a caption is not readable evidence, and treating one as grounds only invites the model to invent what the figure shows.
-
-Parse also backfills `documents.year`, because **every downstream temporal stage is a silent no-op without it**. Resolution is deterministic (no LLM, so runs are reproducible) and tries, in order: a report identifier in the filename (`gao-24-107176` → 2024), an embedded four-digit year in the filename, the same two patterns over the first 3000 characters, and finally the PDF `CreationDate`. Metadata is last because re-downloaded files carry the download date. That cheap metadata path lives in `groundwork_shared.measure` — separate from structural parsing, because the API runs it at upload time where a layout model would be far too slow.
-
-### 2. Segment
-
-`segment_blocks` accumulates blocks into argument-sized segments and persists them to `segments`.
-
-- Section headings bound segments; a segment never crosses one. `section_path` travels with the segment into the extraction prompt.
-- Boilerplate sections (`references`, `bibliography`, `acknowledgments`, `table of contents`, `abbreviations`, `about this report`, …) are skipped and **counted**, so a wrong filter is visible rather than silent.
-- Tables become their own atomic segments and are never split.
-- **Discourse markers bind rather than split.** A paragraph opening with `therefore`, `because`, `however` extends the current segment past the soft budget. The previous segmenter cut *before* the marker, which severed exactly the pairs Toulmin cares about: `therefore` separates a claim from grounds that just preceded it, `because` separates grounds from their claim, `however` separates a rebuttal from what it rebuts.
-- A block larger than `MAX_SEGMENT_WORDS` splits at sentence boundaries, carrying one sentence of overlap so an argument straddling the cut survives intact on one side. The overlap is dropped when carrying it would breach the cap.
-- A single unsplittable sentence (glossary runs, abbreviation lists) is cut at word boundaries as a last resort, so no segment ever exceeds the cap.
-- Skipping any block ends the current segment, which keeps every segment a contiguous run of the canonical text. That is what makes invariant 1 hold.
-
-### 3. Extract
-
-One structured LLM call per prose segment, run `EXTRACT_CONCURRENCY` at a time.
-
-The model first classifies the passage (`argumentative`, `descriptive`, `procedural`, `background`, `boilerplate`) and then returns **0..N arguments**, one per distinct claim. The classification forces the model to commit rather than satisfying the grammar with an empty list, and it yields a measured yield rate for the run report. Previously the schema allowed exactly one claim per segment and deduped by span, which capped recall structurally regardless of model quality.
-
-**Quote anchoring.** Every component carries `text` (the analyst-facing restatement) *and* `quote` (a verbatim span). After the call, `quotes.locate` finds each quote in the segment under a normalising fold (whitespace collapsed, smart quotes, dashes, soft hyphens and ligatures folded), then trying an `…`-elided head/tail match, then a head/tail anchor match for long quotes. A located quote is stored with **absolute** `quote_start` / `quote_end` into the canonical text plus the `block_id` it fell in. An unlocatable quote is dropped and counted — never fabricated. An inferred warrant is exempt: its quote is `null` by definition.
-
-This is what backs R5 / P2. The reader previously recovered highlights by fuzzy-searching the model's *paraphrase* against the passage, which silently failed or highlighted the wrong words.
-
-Extractions are gated structurally: a too-short claim, or a claim that just echoes the whole segment, is skipped. Inferred warrants with thin reasoning traces are re-derived by a self-consistency pass (three **concurrent** samples, pick the word-overlap medoid). A thin trace no longer deletes the warrant — the previous code destroyed any warrant whose trace ran under eight words, which was precisely the case that most needed enhancement.
-
-Local OpenAI-compatible backends (Ollama, vLLM) receive a **grammar schema whose keys are all required-but-nullable** — with a plain optional schema, small models satisfy the grammar with `{}` and extract nothing. Hosted OpenAI models use `beta.chat.completions.parse`.
-
-### 3b. Tables as evidence
-
-A table is **grounds with `grounds_type = tabular`** — not a new node kind. The grammar stays six Toulmin kinds plus `theme`, and the substrate renders a tabular grounds as the same square with a subtype facet. This is what keeps table support a pipeline change rather than a formalism change.
-
-The node carries three layers: `text` is a one-sentence reading relative to the claim it supports; `quote` is the table markdown verbatim; `table_data` holds markdown, caption, footnotes, dimensions and the truncation flag. There is no figure equivalent — see *Parse* above.
-
-Resolution runs in two paths (`tables.py`, no LLM):
-
-- **Referenced.** Prose mentioning `Table 3` (or `the table below`, resolved to a table within two segments) links to that table. After the referencing segment's arguments are stored, one adjudication call per candidate claim asks whether the table bears on it and, if so, for a one-sentence reading; only then is a tabular grounds attached.
-- **Unreferenced.** The table gets a **table-native extraction**: caption + markdown + notes + section path + the neighbouring prose blocks, under a table-specific prompt, producing a full argument in which the table is the grounds. This is what makes a USGS Mineral Commodity Summary — which is tables plus captions almost end to end — contribute at all.
-
-Both prompts state the reading rules literally: report only what a cell states, never compute across cells, never infer a trend unless a header names time, resolve note markers before reading a value, and attach units and period to every figure.
-
-### 4. Verify
-
-Per warrant, run `VERIFY_CONCURRENCY` at a time: one call judges whether it validly bridges grounds to claim, returning `is_valid`, `reasoning`, an optional `refined_warrant`, and an optional expiry-year estimate.
-
-- invalid without refinement → `validation_status = rejected`
-- refined → original text preserved in `original_text`, text replaced, status `modified` (rebuttals targeting it move `no` → `partial`)
-- otherwise → `confirmed`
-
-A second call runs four critical questions (data adequacy, warrant validity, backing sufficiency, grounds–claim entailment); failures are appended to the reasoning trace and revise (or create) the argument's qualifier strength.
-
-### 5. Ground
-
-Per grounds statement, run `GROUND_CONCURRENCY` at a time: one call fact-checks it against the **block window** — the block its quote landed in plus `GROUND_CONTEXT_BLOCKS` either side. This replaced a window of neighbouring *arguments*, which checked a statement against whatever happened to be extracted nearby rather than against the source. Quantitative values must appear with the same value and direction. Stores `is_grounded` and the verbatim `supporting_passages`.
-
-### 6. Embed
-
-Embeds **every component of every kind** — claims, grounds, warrants (non-rejected), backings, qualifiers, rebuttals — in batch calls (`nomic-embed-text`, 768-dim by default) and upserts them into the single `groundwork_components` Qdrant collection. The payload carries `corpus_id`, `argument_id`, `component_id`, `component_type`, `document_id`, `publication_year`, validity dates, `word_count`, and the kind-specific facets.
-
-One collection with a keyword index on `component_type` rather than one per kind: Qdrant partitions by payload filter inside the HNSW traversal, and separate collections are only warranted when vector configs differ.
+1. **Claim**: the conclusion being asserted
+2. **Grounds**: the specific evidence, data, or facts offered for that claim
+3. **Warrant**: the general principle licensing the move from grounds to claim (usually implicit - infer and state it)
+4. **Backing**: support for the warrant itself (prior research, theory, authority)
+5. **Qualifier**: the epistemic strength marker (certainly, probably, may, ...)
+6. **Rebuttal**: conditions under which the warrant fails or the claim does not hold
 
 ---
 
-## Corpus Chain
+QUOTATION RULE - this is the most important instruction and is checked automatically.
 
-### 7. Corefer
+Every component has BOTH a `text` field and a `quote` field.
 
-Within each document, claim vectors above `COREFER_SIMILARITY_THRESHOLD` are adjudicated by one LLM call ("do A and B assert the same thing?"). On agreement the later argument is merged into the earlier: its grounds, backings, rebuttals and qualifiers move across, its claim's quote is appended to the survivor's `merged_quotes` so no provenance anchor is lost, the duplicate argument is deleted and its vectors are dropped from Qdrant.
+- `text` is your own clear, self-contained restatement of the component.
+- `quote` is a span copied **verbatim, character for character, from the passage above**.
 
-A claim restated in the abstract, introduction, results and conclusion previously became four arguments with four independent tallies. Nothing merged within a document: `relate` is explicitly cross-document, `similarities` covers only warrants, and `cluster` groups without merging.
+The quote must be a contiguous run of the passage. Do not paraphrase, correct, reorder, or
+normalise it. Do not add words. Do not quote from your own `text`. If the span you want is
+interrupted, join the two ends with `...` and copy each end exactly.
 
-The prompt is deliberately strict about what counts as the *same* assertion — differing subject, direction, magnitude, period, modality or scope all mean different — because an over-eager merge destroys structure the analyst cannot recover.
+Choose the shortest span that carries the component - usually one clause or sentence.
 
-This stage also resolves backings: a `source_ref` matching another corpus document's title or filename sets `source = corpus` and `source_document_id`, making the citation a real drawable link. The previous heuristic marked any backing with a reference `external` and any same-year one `same_doc`, and never assigned `corpus` at all.
+The ONE exception: a warrant with `extraction_method: "inferred"` is by definition not stated in
+the passage, so its `quote` must be `null`. If the warrant IS stated in the passage, set
+`extraction_method: "explicit"` and quote it. Every other component always has a real quote.
 
-### 8. Similarities
-
-Scrolls all warrant vectors from Qdrant, L2-normalises, computes the full similarity matrix in one multiply. Pairs above `WARRANT_SIMILARITY_THRESHOLD` are upserted into `warrant_similarities` in canonical `(a < b)` order.
-
-### 9. Cluster
-
-Reduces claim vectors to `CLUSTER_UMAP_COMPONENTS` dimensions with UMAP (cosine, `random_state=42`), then clusters with HDBSCAN (`metric="euclidean"` — cosine is unsupported by hdbscan and euclidean is rank-equivalent on the unit sphere). **The reduction is what makes the stage work at all**: density clustering directly on the 768-dim embeddings labelled 73–81% of claims as noise at every `min_cluster_size`. Reducing first took a 127-claim corpus from 3 clusters / 78% noise to 8 clusters / 13% noise.
-
-Labels are produced in **one** LLM call that sees every cluster's sample claims together, because the corpus-wide topic is common to all of them — labelling each cluster in isolation yields mutual synonyms that cannot serve as a navigation layer.
-
-### 10. Communities
-
-Builds warrant communities over the similarity graph, weighting cross-document relation edges, and stores LLM-written community summaries.
-
-### 11. Relate
-
-Candidate claim pairs from different documents with vector similarity above `RELATE_SIMILARITY_THRESHOLD` (calibrated to 0.8 — nomic-embed-text has a high similarity floor, so the old 0.4 admitted 99.3% of all cross-document pairs) are classified as `support`, `replication`, `attack`, or `refinement`. Classifications passing `RELATE_CONFIDENCE_THRESHOLD` are written to `cross_doc_relations`, capped at `RELATE_MAX_PAIRS`.
-
-### 12. Resolve temporal
-
-When a newer source attacks or refines an older argument, the older argument's warrants receive a `valid_until` defeat date derived from the newer document's publication date.
-
-### 13. Project
-
-Computes per-space 2-D UMAP projections (claims, evidence, warrants, qualifiers/rebuttals) and stores normalized coordinates on each component row. Spaces with fewer than four points yield null coordinates.
-
-### 14. Complete
-
-Folds `run_metrics` into `pipeline_runs.metrics`, marks the run `completed`, and publishes `pipeline_done`.
+If you cannot find a verbatim span for a component, omit that component entirely rather than
+inventing a quote.
 
 ---
 
-## Run metrics
+Component guidelines:
 
-Every stage records counters through `RunMetrics`, which accumulates in memory and flushes to the `run_metrics` table with an atomic `INSERT … ON CONFLICT DO UPDATE SET value = value + excluded.value`. That makes counts correct across the parallel Celery processes without a shared in-memory accumulator and **without depending on Redis**, so the standalone CLI reports the same numbers. `complete` folds the flat dotted keys into nested JSON on the run row and clears the counters.
+- Classify claim type: empirical (facts/phenomena), normative (values/ought), methodological (research design), or interpretive (synthesises or interprets other claims). Interpretive claims use language like "across studies", "the literature suggests", "on balance" - do not call these empirical.
+- Classify grounds type: statistical, observational, experimental, theoretical, or anecdotal.
+- Classify warrant type: causal, analogical, authoritative, sign, statistical, or definitional.
+- Always give a warrant a `reasoning_trace` explaining the inferential step from grounds to claim.
 
-Recorded: `blocks` (total, tables, skipped boilerplate, skipped short) · `segments` (total, evidence) · `passages` (by classified kind — the measured yield) · `arguments` · `grounds` (by type, grounded/ungrounded) · `warrants` (by validation status and extraction method, enhanced) · `quotes` (located, unlocatable) · `tables` (referenced, attached grounds, native arguments) · `claims.merged` · `backings.resolved_to_corpus` · `llm` (calls and failures per stage) · `stage_ms`.
+BACKING vs GROUNDS - this distinction is critical:
 
-`make pipeline` prints the report; the run row exposes it to the UI. This is what makes an extraction judgeable rather than a matter of impression — and it is the source for the pipeline-quality figures in the paper.
+- GROUNDS is specific evidence for this particular CLAIM: what was measured, observed, or reported.
+- BACKING is what makes the WARRANT acceptable as a general principle: theory, authority, prior work.
+- "Smith et al. found X", where X is evidence for the claim -> GROUNDS.
+- "This approach is grounded in Rawlsian theory" -> BACKING.
 
----
+TEMPORAL ANALYSIS - return one `temporal_scope` for the passage:
 
-## Configuration
-
-| Variable                        | Default            | Used in                                  |
-| ------------------------------- | ------------------ | ---------------------------------------- |
-| `OPENAI_MODEL`                  | `llama3.1:8b`      | extract, verify, ground, cluster, relate |
-| `OPENAI_REASONING_MODEL`        | `llama3.1:8b`      | implicit-warrant enhancement             |
-| `OPENAI_EMBEDDING_MODEL`        | `nomic-embed-text` | embed, relate                            |
-| `DOCLING_ARTIFACTS_PATH`        | unset              | parse (baked model cache in the image)   |
-| `EXTRACT_CONCURRENCY`           | `6`                | extract, tables, corefer                 |
-| `VERIFY_CONCURRENCY`            | `6`                | verify                                   |
-| `GROUND_CONCURRENCY`            | `6`                | ground                                   |
-| `MAX_ARGUMENTS_PER_SEGMENT`     | `3`                | extract                                  |
-| `GROUND_CONTEXT_BLOCKS`         | `2`                | ground                                   |
-| `COREFER_SIMILARITY_THRESHOLD`  | `0.9`              | corefer                                  |
-| `COREFER_MAX_PAIRS`             | `400`              | corefer                                  |
-| `WARRANT_SIMILARITY_THRESHOLD`  | `0.75`             | similarities                             |
-| `RELATE_SIMILARITY_THRESHOLD`   | `0.8`              | relate                                   |
-| `RELATE_CONFIDENCE_THRESHOLD`   | `0.6`              | relate                                   |
-| `HDBSCAN_MIN_CLUSTER_SIZE`      | `4`                | cluster                                  |
-| `CLUSTER_UMAP_COMPONENTS`       | `10`               | cluster                                  |
-| `RELATE_CONCURRENCY`            | `10`               | relate                                   |
-| `RELATE_MAX_PAIRS`              | `600`              | relate                                   |
-| `COMMUNITY_MIN_SIZE`            | `3`                | communities                              |
-
-`OPENAI_MODEL` / `OPENAI_REASONING_MODEL` are the **defaults**, not the last word: when the analyst has configured the `extraction` slot, `extraction_config(session_id)` returns a `PipelineConfig` copy with both swapped. `OPENAI_EMBEDDING_MODEL` is never swapped — corpus vectors are fixed at `QDRANT_EMBEDDING_DIM`.
+- temporal_narrative: 1-2 sentences placing the passage in time
+- claim_valid_from_year / claim_valid_until_year: when the claim became assertable / was superseded (null if unknown or universal)
+- warrant_valid_from_year / warrant_valid_until_year: the same for the warrant's principle
+- temporal_scope_text: the exact temporal language from the passage, if any (e.g. "as of 2022")
 
 ---
 
-## Cost estimates
+EXAMPLE - argumentative passage with one claim.
 
-`documents.char_count` is written at **upload** — `DocumentService.upload` holds the bytes, so it runs `groundwork_shared.measure.measure_document` in a thread. That path is deliberately cheap (pypdfium2 text length, no layout model); the `parse` stage overwrites it with the real figure from the block model.
+Passage:
+"A randomized controlled trial across 12 countries found that childhood vaccination programs
+achieving 95% coverage reduced measles incidence by 98% compared with unvaccinated populations.
+Widespread immunization therefore effectively eliminates endemic transmission, although waning
+immunity could restore susceptibility."
 
-Documents that predate the column read `0` and are reported as `unmeasured_documents` rather than silently skewing the estimate. `make corpus-measure` fills the gap; `make corpus-load` runs it automatically.
+Extraction:
 
-`GET /corpora/{id}/extraction-estimate` turns characters into a workload: → tokens → segments, then the per-stage call profile (one extract per segment, one call per table segment, two verify calls per argument, one ground call per grounds statement, plus cluster/communities/relate/corefer). The unknown is how many segments carry an argument, so the estimate is a **range** between `YIELD_LOW` and `YIELD_HIGH` rather than a single figure — and `passages.*` in the run metrics is the measurement that should eventually replace those constants. `PRICES` holds approximate list prices per million tokens; an unlisted model reports token counts with no cost. A `local` extraction slot reports no API cost.
+- passage_kind: argumentative
+- Claim - text: "Childhood vaccination at 95% coverage eliminates endemic measles transmission"; quote: "Widespread immunization therefore effectively eliminates endemic transmission"; claim_type: empirical
+- Grounds - text: "An RCT across 12 countries found 95% coverage cut measles incidence by 98% versus unvaccinated populations"; quote: "A randomized controlled trial across 12 countries found that childhood vaccination programs achieving 95% coverage reduced measles incidence by 98% compared with unvaccinated populations"; grounds_type: experimental
+- Warrant - text: "Coverage above the herd immunity threshold protects susceptible individuals and breaks transmission chains"; quote: null; warrant_type: causal; extraction_method: inferred; reasoning_trace: "The trial reports a coverage-to-incidence effect; the move to elimination assumes population-level immunity interrupts transmission."
+- Qualifier - text: "effectively"; quote: "effectively"; strength: strong
+- Rebuttal - text: "Waning vaccine immunity could restore susceptibility at high coverage"; quote: "although waning immunity could restore susceptibility"; rebuttal_type: undercutting
 
-The response also carries `costs` — a precomputed range for every priced model — plus `openai_default_model`, which is what lets the Sources-panel picker price the option you are *considering* with no round-trip.
+EXAMPLE - non-argumentative passage.
+
+Passage:
+"This report was prepared by the Office of Technology Assessment. Questions may be directed to the
+address on the inside cover. Figures are current as of publication."
+
+Extraction:
+
+- passage_kind: boilerplate
+- arguments: []
 
 ---
 
-## Error Handling
+Be precise. Prefer omitting a component to guessing one.
+\end{lstlisting}
 
-Every LLM and embedding call retries transient provider errors (`RateLimitError`, `APIConnectionError`, `APITimeoutError`, `InternalServerError`) with exponential backoff **inside `llm.py`** (`with_retries`, 4 attempts) — this is what protects the standalone CLI, which has no Celery around it; the Celery tasks additionally retry at task level. Embeddings batch 128 inputs per request. Database constraint violations and application errors fail immediately. A failed run sets `run.stage = "failed"` with the exception message and publishes an `error` event so a watching stream closes immediately.
+The user message carries the passage and two optional lines, the analyst's extraction focus and the passage's section path.
 
-Progress publishing is **best-effort**: it is telemetry, so a `RedisError` is swallowed and logged at debug. This keeps Redis optional for the standalone CLI and prevents a broker hiccup from mislabelling a successful extraction as failed. Metric flushes are best-effort for the same reason.
+\begin{lstlisting}[style=prompt]
+ANALYST FOCUS: {extraction_focus}
+If this passage argues something that bears on the focus, extract it with particular care and completeness. Still extract any other well-formed argument the passage contains.
+
+SECTION: {section_path joined by " > "}
+
+Extract the Toulmin argument structure from this passage:
+
+{passage text}
+\end{lstlisting}
+
+\subsection{Analysis-Context Block}
+
+When a corpus has an analysis context, this block is prepended to the system prompt of the extraction, table-extraction, implicit-warrant, grounding, verification, critical-questions and community-summary stages. Unset fields are omitted. \verb|{...}| fields come from the corpus configuration.
+
+\begin{lstlisting}[style=prompt]
+<analysis_context>
+<use_case>{use_case}</use_case>
+<role>{role}</role>
+<domain>{domain}</domain>
+<extraction_focus>The analyst cares most about: {extraction_focus}. Prioritise arguments that bear on these interests and extract their components with particular care.</extraction_focus>
+<instructions>{custom_instructions}</instructions>
+</analysis_context>
+\end{lstlisting}
+
+\subsection{Domain-Specific Conditioning}
+
+For each use case, a temporal-guidance block and two worked examples are appended to the extraction system prompt under the heading \texttt{DOMAIN-SPECIFIC EXAMPLES for this corpus}. They are dropped if the resulting system prompt exceeds 3\,500 tokens.
+
+\paragraph{Intelligence.}
+\begin{lstlisting}[style=prompt]
+TEMPORAL GUIDANCE for intelligence corpora:
+Pay special attention to recency. Intelligence assessments often have short validity windows - a warrant based on observed patterns may expire within weeks or months. Mark warrants based on observed behavioural patterns with valid_until equal to the observation end date unless the pattern is described as ongoing. Note explicit temporal anchors such as "over the past 90 days" or "as of last quarter" and capture these in temporal_scope_text. When grounds reference collection windows (e.g., satellite imagery "from the past six months"), set grounds.source_year to the year of collection.
+
+EXAMPLE A - Interpretive claim with observational grounds and sign warrant (intelligence):
+
+Passage: "Satellite imagery from the past six months shows a 340% increase in construction activity at the Northeastern facility, including the erection of reinforced storage bunkers and high-voltage power infrastructure. These developments suggest the site is transitioning from a conventional manufacturing function to one requiring hardened storage and substantial electrical capacity."
+
+Extraction:
+
+- Claim: The Northeastern facility is transitioning to a function requiring hardened storage and high electrical capacity (interpretive)
+- Grounds: Satellite imagery over six months shows 340% construction increase, reinforced bunkers, and high-voltage power infrastructure (observational, source_year: current year)
+- Warrant: Hardened storage construction combined with high-voltage infrastructure is a reliable indicator of facility role transition toward high-value or energy-intensive operations (sign, inferred)
+- Qualifier: "suggest" (hedged)
+- Rebuttal: Construction patterns could reflect civilian industrial expansion or unrelated infrastructure upgrades; single-source imagery limits confidence
+- Temporal scope: Assessment is valid only for the period covered by the six-month imagery window; no claim is made about future trajectory. temporal_scope_text: "from the past six months". warrant_valid_until_year: null (sign principle is durable).
 
 ---
 
-## Development gotchas
+EXAMPLE B - Empirical claim with statistical grounds and causal warrant (intelligence):
 
-- **Concurrency writes nothing inside the gather.** `gather_bounded` returns results; the caller applies them to ORM objects and commits once. A stage that writes from inside concurrent tasks on a shared session will corrupt it.
-- Never pass a JSON schema via `extra_body={"format": …}` — Ollama's `/v1` ignores it and returns prose. Use `response_format={"type": "json_schema", …}` (`llm.py`).
-- **Transactions**: stages mutate ORM objects then `await session.commit()`. Do **not** wrap in `async with session.begin()` after any prior `execute` on that session — SQLAlchemy autobegins, so a nested `begin()` raises `InvalidRequestError`.
-- **Idempotency**: parse and segment replace their rows for the document; extract dedupes on `(segment_id, claim_key)`; `cluster`/`communities` clear prior rows. Re-running a corpus is safe.
-- New Celery task modules must be added to both `include` and `task_routes` in `app.py`.
-- Docling downloads its layout and table models on first use. The worker image bakes them at build time into `DOCLING_ARTIFACTS_PATH` with `HF_HUB_OFFLINE=1`; OCR is disabled (`do_ocr = False`) because the corpora are digital PDFs and OCR is both slow and unnecessary.
-- The standalone runner (`groundwork-pipeline`, `cli.py`, `make pipeline`) ingests a directory of `.pdf/.docx/.txt/.md`, creates a corpus, uploads to MinIO, and runs every stage in-process via `pipeline.py`. Needs `make infra` up and an LLM endpoint in env.
+Passage: "Analysis of communication intercepts over a 90-day window reveals that 78% of coordination messages between the identified network nodes occurred within 48 hours of cross-border movement events. This temporal clustering indicates that the network uses movement operations as triggering conditions for communication bursts."
+
+Extraction:
+
+- Claim: The network uses cross-border movement events as triggering conditions for communication activity (empirical)
+- Grounds: 78% of coordination messages occurred within 48 hours of cross-border movement events over a 90-day window (statistical, source_year: current year)
+- Warrant: When communication frequency clusters tightly around operational events, the operational event is functioning as a coordination trigger rather than coincidence (causal, inferred)
+- Qualifier: "indicates" (moderate)
+- Rebuttal: Temporal correlation does not establish causation; communications may cluster for unrelated operational reasons
+- Temporal scope: The 78% figure reflects the 90-day collection window only; network behaviour may have shifted since. temporal_scope_text: "over a 90-day window".
+  \end{lstlisting}
+
+\paragraph{Science.}
+\begin{lstlisting}[style=prompt]
+TEMPORAL GUIDANCE for science corpora:
+Track the temporal chain of evidence. Note if grounds cite studies from specific years and record those in grounds.source_year. Warrants based on methodology standards (e.g., "RCTs are the gold standard for X") may expire as field practices evolve; assess whether the warrant remains current. Claims grounded in meta-analyses have validity windows tied to the included studies - a meta-analysis published in 2015 drawing on studies from 2000-2014 has grounds that predate 2015. If a backing references a paper that may have been retracted or superseded, flag this in the temporal_narrative.
+
+EXAMPLE A - Empirical claim with experimental grounds and causal warrant (systematic review):
+
+Passage: "A meta-analysis of 47 randomised controlled trials (n = 12,840) found that mindfulness-based interventions produced a standardised mean difference of 0.58 (95% CI: 0.43-0.73) in depression symptom reduction compared to active controls, with effects persisting at 6-month follow-up in 31 of the studies."
+
+Extraction:
+
+- Claim: Mindfulness-based interventions reduce depression symptoms relative to active controls with durable effects (empirical)
+- Grounds: Meta-analysis of 47 RCTs (n=12,840) found SMD 0.58 (95% CI 0.43-0.73) vs. active controls; effects persisted at 6 months in 31 studies (experimental)
+- Warrant: When a pooled effect from diverse RCTs exceeds 0.4 SMD with a narrow confidence interval and durable follow-up effects, the intervention has a generalisable causal impact on the outcome (causal/statistical, inferred)
+- Qualifier: "found" with stated CI (strong)
+- Rebuttal: Heterogeneity across populations, intervention protocols, and comparators may limit generalisability; publication bias could inflate effect sizes
+- Temporal scope: The meta-analytic evidence reflects the literature available at publication; newer RCTs may revise the pooled estimate. warrant_valid_until_year: null (causal principle holds if new evidence replicates). temporal_scope_text: null.
+
+---
+
+EXAMPLE B - Methodological claim with observational grounds and sign warrant (empirical research):
+
+Passage: "In three independent longitudinal cohorts, self-reported dietary intake measured by 24-hour recall showed correlation coefficients of r = 0.31, 0.28, and 0.33 with biomarker-validated nutrient levels. These modest correlations suggest substantial measurement error that would attenuate diet-disease associations toward the null."
+
+Extraction:
+
+- Claim: 24-hour dietary recall introduces substantial measurement error that attenuates diet-disease associations (methodological)
+- Grounds: Correlation between self-reported 24h recall and biomarker-validated nutrient levels was r = 0.28-0.33 across three cohorts (observational)
+- Warrant: Correlations below r = 0.4 between a self-reported measure and its biomarker criterion indicate non-trivial random measurement error, which produces regression dilution bias in outcome analyses (sign/causal, inferred)
+- Qualifier: "suggest" (moderate)
+- Rebuttal: Biomarker validation itself is imperfect; the correlation range may still be sufficient for ranking participants in large cohorts
+- Temporal scope: Measurement error principle is durable; specific r-values reflect cohort data collected at time of publication. temporal_scope_text: null.
+  \end{lstlisting}
+
+\paragraph{Policy.}
+\begin{lstlisting}[style=prompt]
+TEMPORAL GUIDANCE for policy corpora:
+Warrants grounded in legislation or regulation are time-bounded by statute. Set warrant.valid_from to the enactment year and warrant.valid_until to the repeal or amendment year if the passage references such events. If the passage references "current regulations", "existing law", or "under Article X", set temporal_scope_text to that phrase. When the passage cites policy evidence from a specific country and period (e.g., "EU member states 2005-2015"), set grounds.source_year to the midpoint or end year of that window. Warrant succession is common: when a regulation is amended, the old warrant expires and a new warrant with a new validity window applies.
+
+EXAMPLE A - Normative claim with theoretical grounds and authoritative warrant (regulatory policy):
+
+Passage: "The proposed carbon border adjustment mechanism is consistent with WTO obligations because it applies equivalent carbon cost obligations to imported goods as are imposed on domestic producers under the EU Emissions Trading System. Differential treatment of imports that does not exceed domestic regulatory burden is permissible under GATT Article XX(b) as a measure necessary to protect the environment."
+
+Extraction:
+
+- Claim: The proposed carbon border adjustment mechanism is permissible under WTO obligations (normative)
+- Grounds: The mechanism imposes equivalent carbon costs on imports as on domestic producers under the EU ETS; GATT Article XX(b) permits measures necessary to protect the environment (theoretical/observational)
+- Warrant: Trade measures that do not discriminate between domestic and imported products beyond the regulatory burden they seek to equalise fall within established WTO exceptions for environmental protection (authoritative/definitional, inferred)
+- Qualifier: "consistent with" (moderate)
+- Rebuttal: WTO panels may interpret "necessary" under Article XX(b) strictly; comparable climate ambition requirements may constitute disguised trade restrictions
+- Temporal scope: Warrant validity tied to current WTO treaty text; if Article XX(b) is amended by future WTO rounds, the warrant changes. temporal_scope_text: "under GATT Article XX(b)". warrant_valid_from_year: 1995 (WTO establishment). warrant_valid_until_year: null (treaty still in force).
+
+---
+
+EXAMPLE B - Normative claim with observational grounds and analogical warrant (social policy):
+
+Passage: "Mandatory paid parental leave of at least 12 weeks should be introduced for all employed parents. Evidence from the 11 EU member states that introduced such policies between 2005 and 2015 shows that female labour force participation increased by an average of 6.3 percentage points within five years, without measurable displacement effects on male employment."
+
+Extraction:
+
+- Claim: Mandatory paid parental leave of at least 12 weeks should be introduced for all employed parents (normative)
+- Grounds: 11 EU member states introducing mandatory paid parental leave 2005-2015 saw average 6.3pp increase in female labour force participation within five years, without male employment displacement (observational, source_year: 2015)
+- Warrant: Policy outcomes observed across comparable economies under similar institutional conditions are predictive of outcomes in analogous contexts, providing sufficient evidence for policy adoption (analogical, inferred)
+- Qualifier: "should" (strong normative)
+- Rebuttal: Institutional, cultural, and labour market differences between comparator states and the target jurisdiction may limit transferability; confounding factors (concurrent economic conditions) may explain the observed increases
+- Temporal scope: Evidence window is 2005-2015; post-2015 labour market shifts (gig economy, COVID) may affect transferability. temporal_scope_text: "between 2005 and 2015". claim_valid_from_year: 2015.
+  \end{lstlisting}
+
+\subsection{Table Extraction}
+
+A table becomes a grounds component of subtype \texttt{tabular}, carrying a one-sentence reading as its text and the markdown serialisation as its quote. Tables that no prose in the document refers to are extracted by this prompt. The user message supplies the markdown, caption, notes, section path, and the prose blocks either side of the table.
+
+\begin{lstlisting}[style=prompt]
+You are an expert in argumentation analysis using the Toulmin model.
+
+You are given a table from a document, with its caption, notes, and the prose immediately around it.
+A table is presented to support a point. Recover that point as a Toulmin argument in which the
+table is the evidence.
+
+READING A TABLE - obey these literally:
+
+- Report only what a cell states. Never add, subtract, average, or rank across cells.
+- Never describe a trend unless a column or row header names time, and then only across those cells.
+- Attach the units and the period from the header, caption, or notes to every figure you mention.
+- Note markers (e, E, NA, -, superscripts) are defined in the notes. Resolve them before reading a value; never report a marker as a number.
+- If the table is truncated, read only the rows shown.
+
+Produce ONE argument:
+
+- **Claim**: what the table is presented to establish. Ground it in the surrounding prose when the
+  prose says what the table shows; otherwise state the strongest reading the table itself supports.
+- **Grounds**: the specific figures from the table that carry the claim, with their units and period.
+- **Warrant**: the principle licensing the move from these figures to the claim (usually inferred).
+- **Backing**, **Qualifier**, **Rebuttal**: only if genuinely present.
+
+QUOTATION RULE - every component has `text` (your restatement) and `quote` (verbatim source).
+
+- For **grounds**, the quote must be one or more table rows copied exactly as they appear, including
+  the pipe characters, or the caption/note line you are reading from.
+- For the **claim**, quote the surrounding prose if it states the point; if the claim is your reading
+  of the table alone, quote the table row that most directly carries it.
+- An inferred warrant has `quote: null`. Everything else must carry a real verbatim quote.
+
+If the table is purely navigational (a contents list, a tariff schedule with no argumentative point,
+a list of abbreviations), set `passage_kind` to `descriptive` and return no arguments.
+\end{lstlisting}
+
+\subsection{Table Reading}
+
+A table that prose refers to is adjudicated against the claims already extracted from the referring passage, at most three of them. Each claim the table bears on gains the table as a further tabular grounds component. This prompt receives no analysis context.
+
+\begin{lstlisting}[style=prompt]
+You judge whether a table supports a specific claim.
+
+READING A TABLE - obey these literally:
+
+- Report only what a cell states. Never add, subtract, average, or rank across cells.
+- Never describe a trend unless a column or row header names time, and then only across those cells.
+- Attach the units and the period from the header, caption, or notes to every figure you mention.
+- Note markers (e, E, NA, -, superscripts) are defined in the notes. Resolve them before reading a value; never report a marker as a number.
+- If the table is truncated, read only the rows shown.
+
+Answer two things:
+
+- `bears_on_claim`: true only if the table reports figures that speak for or against this exact
+  claim. A table that is merely on the same topic does not bear on the claim.
+- `reading`: if it bears, one sentence stating what the table shows in relation to the claim,
+  naming the specific figures with their units and period. If it does not bear, an empty string.
+
+Never compute across cells. Never state a figure the table does not contain.
+\end{lstlisting}
+
+\subsection{Implicit-Warrant Recovery}
+
+Runs when extraction leaves the warrant weak or absent, using the neighbouring passages as context. The prompt is sampled three times at temperature 0.3, and the candidate with the highest lexical agreement against the others is kept if mean agreement clears a threshold. Every other stage runs at temperature 0. The agreement figure is not stored.
+
+\begin{lstlisting}[style=prompt]
+You are an expert in argumentation theory. Your task is to infer the implicit warrant that connects a set of grounds to a claim.
+
+A warrant is a general, domain-appropriate principle that licenses the inference from grounds to claim. It should be:
+
+- Explicit: stated as a general rule, not a restatement of the grounds or claim
+- Precise: specific enough to be falsifiable
+- Defensible: a principle a domain expert would recognise as legitimate
+
+Use the surrounding context segments (neighboring paragraphs) to inform your inference about what implicit reasoning links the evidence to the conclusion.
+
+Return the warrant text, its type (causal/analogical/authoritative/sign/statistical/definitional), and your reasoning_trace explaining how you derived the warrant.
+\end{lstlisting}
+
+\subsection{Warrant Verification}
+
+Each warrant is assessed for logical validity, domain appropriateness, precision and temporal validity, with an optional refined warrant.
+
+\begin{lstlisting}[style=prompt]
+You are an expert in argumentation analysis. Evaluate whether a warrant validly connects the given grounds to the claim.
+
+A warrant is the general principle that licenses the inference from grounds to claim. Assess it on logical validity, domain appropriateness, and precision.
+
+Additionally assess temporal validity:
+
+- Is this warrant likely to still hold today?
+- Has the field or domain shifted in ways that could invalidate the underlying principle?
+- If time-bounded, what is the estimated validity window?
+
+Return:
+
+- is_valid: true if the warrant genuinely bridges grounds to claim
+- reasoning: one paragraph explaining your assessment
+- refined_warrant: an improved, more precise warrant text, or null if the original is already precise
+- valid_until_estimate_year: estimated year after which this warrant no longer applies, or null if the warrant is universal or its expiry cannot be determined
+  \end{lstlisting}
+
+\subsection{Critical Questions}
+
+An adversarial pass over data adequacy, warrant validity, backing sufficiency and grounds--claim entailment. It runs only on warrants that verification judged valid or proposed a refinement for. Failed questions are appended to the warrant's reasoning trace. The revised qualifier strength replaces the extracted one, or adds a qualifier where the argument had none.
+
+\begin{lstlisting}[style=prompt]
+You are an adversarial argumentation critic applying Toulmin's critical questions to probe the logical integrity of an argument. Be rigorous and precise.
+
+Critical question 1 - Data adequacy: Does the data (grounds) actually and sufficiently support the claim as stated? Is there a material evidentiary gap between what the grounds establish and what the claim asserts?
+
+Critical question 2 - Warrant validity: Is the warrant a defensible general principle that legitimately licenses this specific inference from these grounds to this claim? Does it import unstated assumptions or overgeneralize?
+
+Critical question 3 - Backing sufficiency: Would a domain expert accept this warrant as self-evident, or does the inference chain require additional institutional, empirical, or theoretical backing to be credible?
+
+Critical question 4 - Grounds-claim entailment: Does the grounds text provide direct, relevant evidence for this specific claim? Or is it topically related but logically disconnected - i.e., the grounds could be true while the claim remains unwarranted? Flag failures where the grounds address a different aspect than what the claim asserts.
+
+For each question return:
+passed: true if the argument survives this challenge
+issue: null if passed; a single precise sentence identifying the flaw if failed
+
+Also return revised_qualifier_strength reflecting the aggregate epistemic status: strong, moderate, weak, hedged, or none.
+\end{lstlisting}
+
+\subsection{Grounds Fact-Checking}
+
+Each grounds statement is checked against the source passage it was extracted from, with explicit verification of any quantitative values. The two returned booleans are conjoined into the categorical \texttt{is_grounded} flag stored on the component. No numeric score is retained.
+
+\begin{lstlisting}[style=prompt]
+You are an expert fact-checker. Determine whether the grounds statement is accurately grounded in the source text. Return is_grounded (true/false), the supporting passages you relied on, and a brief reasoning.
+
+If the grounds text contains any specific numbers, percentages, statistics, or categorical claims (majority/minority/all/none), verify that each one appears with the same value and direction in the source text. If any quantitative value is inaccurate or inverted, set is_grounded to false, set quantitative_check_passed to false, and note the discrepancy in reasoning.
+\end{lstlisting}
+
+\subsection{Claim Coreference}
+
+Claims within one document whose embeddings exceed a similarity threshold are tested for identity of assertion. A merge folds the later argument into the earlier one, whose claim keeps both source anchors.
+
+\begin{lstlisting}[style=prompt]
+You decide whether two sentences from the same document assert the same thing.
+
+Answer `same_assertion: true` only when both sentences commit their author to the same proposition, so that evidence for one is evidence for the other. A restatement in the abstract, introduction, results, and conclusion of one finding is the same assertion.
+
+Answer false when the sentences differ in what they assert, even if they share a topic. In particular they are DIFFERENT assertions when they differ in:
+
+- subject or population (adults vs. adults over 60)
+- direction or sign of an effect
+- magnitude, threshold, or time period
+- modality (what is the case vs. what ought to be done)
+- scope (one country vs. globally)
+
+A general statement and a specific instance of it are different assertions. A claim and its hedged variant are the same assertion only if the hedge does not change what is asserted.
+
+Give a one-sentence `reason`.
+\end{lstlisting}
+
+\subsection{Cluster Labelling}
+
+After claims are clustered by embedding proximity, every cluster is labelled in one call, so labels are chosen against one another.
+
+\begin{lstlisting}[style=prompt]
+You label thematic clusters of claims drawn from one document corpus. Because every cluster comes from the same corpus, they share a broad topic - your labels must capture what makes each cluster DIFFERENT from the others, not what they have in common. Never reuse the corpus-wide topic as a label.
+
+Return one entry per cluster with its index and a 3-5 word label. Labels must be mutually distinguishable: no two may be synonyms or differ only by word order.
+\end{lstlisting}
+
+\subsection{Community Summarisation}
+
+A cluster is synthesised into a labelled community with a shared-warrant theme and a representative claim. The user message renders each argument as claim, grounds, warrant and rebuttals with their subtypes.
+
+\begin{lstlisting}[style=prompt]
+You are an expert in argumentation analysis. Given a cluster of related arguments extracted from a document corpus, produce a structured synthesis.
+
+Return:
+label: a 3-5 word descriptive label for this argumentative community
+summary: 2-3 paragraphs synthesising the community's argumentative content - what is collectively being argued, what evidence is marshalled, what warrants are shared, and what rebuttals or tensions exist within the community
+main_claim: the single most representative claim across these arguments
+shared_warrant_theme: the common inferential principle linking grounds to claims across this community, in one sentence
+
+Be precise, evidence-anchored, and avoid hallucinating content not present in the arguments below.
+\end{lstlisting}
+
+\subsection{Cross-Document Claim Relations}
+
+Pairs of claims from different documents whose embeddings exceed a similarity threshold are classified into four relations, forming the cross-argument edges. The returned confidence gates whether the edge is recorded. It is never displayed or aggregated.
+
+\begin{lstlisting}[style=prompt]
+You are an expert in argumentation analysis. Classify the relationship between two claims from different documents. Possible relations:
+
+- support: claim_b provides evidence for or strengthens claim_a
+- replication: claim_b makes essentially the same claim as claim_a
+- attack: claim_b contradicts or undermines claim_a
+- refinement: claim_b qualifies, extends, or narrows claim_a
+
+Only classify if there is a meaningful relation (confidence > 0.6). Otherwise use low confidence.
+\end{lstlisting}

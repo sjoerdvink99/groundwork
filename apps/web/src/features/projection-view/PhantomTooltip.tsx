@@ -58,9 +58,6 @@ export function PhantomTooltip({ phantom, clientX, clientY }: Props) {
           </p>
           {phantom.neighbors.slice(0, 3).map((n) => (
             <div key={n.component_id} className="flex items-start gap-2">
-              <span className="w-8 shrink-0 text-right text-[10px] font-semibold tabular-nums text-muted-foreground">
-                {Math.round(n.similarity * 100)}%
-              </span>
               <p className="line-clamp-1 min-w-0 flex-1 text-[10px] leading-snug text-muted-foreground">
                 {n.text}
               </p>

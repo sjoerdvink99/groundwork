@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Sequence
+from itertools import zip_longest
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +50,7 @@ class SearchRepository:
                     select(model.id, model.argument_id, model.text, func.ts_rank(document, tsquery))
                     .join(ArgumentModel, model.argument_id == ArgumentModel.id)
                     .where(ArgumentModel.corpus_id == corpus_id, document.op("@@")(tsquery))
-                    .order_by(func.ts_rank(document, tsquery).desc())
+                    .order_by(func.ts_rank(document, tsquery).desc(), model.id)
                     .limit(limit)
                 )
             ).all()
@@ -65,32 +66,33 @@ class SearchRepository:
                 )
                 for row_id, argument_id, text, rank in rows
             )
-        ranked.sort(key=lambda entry: entry[0], reverse=True)
+        ranked.sort(key=lambda entry: (-entry[0], entry[1].component_id))
         return [hit for _, hit in ranked[:limit]]
 
     async def search(self, corpus_id: uuid.UUID, query: str, limit: int) -> list[SearchResult]:
-        pattern = f"%{query}%"
-        results: list[SearchResult] = []
+        by_kind: list[list[SearchResult]] = []
         for model, kind in _MODELS:
-            rows = (
-                await self._session.execute(
-                    select(model, ArgumentModel.document_id)
-                    .join(ArgumentModel, model.argument_id == ArgumentModel.id)
-                    .where(
-                        ArgumentModel.corpus_id == corpus_id,
-                        model.text.ilike(pattern),
-                    )
-                    .limit(limit)
+            rows = await self._session.execute(
+                select(model.id, model.argument_id, model.text, ArgumentModel.document_id)
+                .join(ArgumentModel, model.argument_id == ArgumentModel.id)
+                .where(
+                    ArgumentModel.corpus_id == corpus_id,
+                    model.text.icontains(query, autoescape=True),
                 )
-            ).all()
-            results.extend(
-                SearchResult(
-                    kind=kind,
-                    id=str(row[0].id),
-                    argument_id=str(row[0].argument_id),
-                    document_id=str(row[1]),
-                    text=row[0].text,
-                )
-                for row in rows
+                .order_by(model.id)
+                .limit(limit)
             )
-        return results[:limit]
+            by_kind.append(
+                [
+                    SearchResult(
+                        kind=kind,
+                        id=str(row_id),
+                        argument_id=str(argument_id),
+                        document_id=str(document_id),
+                        text=text,
+                    )
+                    for row_id, argument_id, text, document_id in rows.all()
+                ]
+            )
+        rounds = zip_longest(*by_kind)
+        return [result for round_ in rounds for result in round_ if result is not None][:limit]

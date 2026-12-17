@@ -8,7 +8,7 @@ import {
   type WorkspaceNode,
   type WorkspaceResult,
 } from "@/stores/workspace-store";
-import { latestClaimStats, retestOperation } from "./claim-stats";
+import { latestClaimStats, retestOperation, runningClaimIds } from "./claim-stats";
 
 const EMPTY_NODES: WorkspaceNode[] = [];
 const EMPTY_RESULTS: WorkspaceResult[] = [];
@@ -32,6 +32,7 @@ export function ClaimBar({ corpusId }: { corpusId: string }) {
     [storeNodes],
   );
   const stats = useMemo(() => latestClaimStats(storeResults), [storeResults]);
+  const running = useMemo(() => runningClaimIds(storeResults).size > 0, [storeResults]);
 
   const stale = useMemo(
     () =>
@@ -39,8 +40,9 @@ export function ClaimBar({ corpusId }: { corpusId: string }) {
         const stat = stats.get(claim.id);
         return (
           stat !== undefined &&
-          stat.matchSignature !==
-            matchSignature({ nodes: storeNodes, groups, assessments }, stat.argumentIds)
+          (stat.testedText.trim() !== claim.text.trim() ||
+            stat.matchSignature !==
+              matchSignature({ nodes: storeNodes, groups, assessments }, stat.argumentIds))
         );
       }),
     [claims, stats, storeNodes, groups, assessments],
@@ -93,22 +95,24 @@ export function ClaimBar({ corpusId }: { corpusId: string }) {
       {stale.length > 0 && (
         <button
           onClick={retestStale}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors"
+          disabled={running}
+          className="disabled:opacity-60 inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors"
           style={{
             borderColor: "color-mix(in oklch, var(--color-warrant) 45%, transparent)",
             color: "var(--color-warrant)",
             background: "color-mix(in oklch, var(--color-warrant) 10%, var(--color-card))",
           }}
-          title={`Your organization changed since ${stale.length} claim${stale.length === 1 ? " was" : "s were"} tested — retest against it`}
+          title={`The wording or your themes changed since ${stale.length} claim${stale.length === 1 ? " was" : "s were"} tested`}
         >
           <RefreshCw size={10} />
-          Themes changed
+          Retest
         </button>
       )}
       {claims.length >= 2 && (
         <button
           onClick={compareAll}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[10px] font-medium shadow-sm transition-colors hover:bg-accent"
+          disabled={running}
+          className="disabled:opacity-60 inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[10px] font-medium shadow-sm transition-colors hover:bg-accent"
           title={`Weigh all ${claims.length} claims against a shared evidence pool`}
         >
           <Scale size={11} className="text-muted-foreground" />

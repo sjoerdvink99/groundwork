@@ -24,7 +24,7 @@ interface Props {
 }
 
 export function SourcesPanel({ corpusId, onCollapse }: Props) {
-  const { data: documents, isLoading } = useDocuments(corpusId ?? "");
+  const { data: documents, isLoading, isError } = useDocuments(corpusId ?? "");
   const { data: corpus } = useCorpus(corpusId ?? "");
   const uploadMutation = useUploadDocument(corpusId ?? "");
   const triggerMutation = useTriggerPipeline(corpusId ?? "");
@@ -34,6 +34,7 @@ export function SourcesPanel({ corpusId, onCollapse }: Props) {
   const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(
     null,
   );
+  const [failedUploads, setFailedUploads] = useState<string[]>([]);
   const [readerOpen, setReaderOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -49,9 +50,14 @@ export function SourcesPanel({ corpusId, onCollapse }: Props) {
   const handleFiles = useCallback(
     async (files: File[]) => {
       setUploadProgress({ done: 0, total: files.length });
-      for (let i = 0; i < files.length; i++) {
-        await uploadMutation.mutateAsync(files[i]);
-        setUploadProgress({ done: i + 1, total: files.length });
+      setFailedUploads([]);
+      for (const [index, file] of files.entries()) {
+        try {
+          await uploadMutation.mutateAsync(file);
+        } catch {
+          setFailedUploads((failed) => [...failed, file.name]);
+        }
+        setUploadProgress({ done: index + 1, total: files.length });
       }
       setUploadProgress(null);
     },
@@ -130,6 +136,11 @@ export function SourcesPanel({ corpusId, onCollapse }: Props) {
                 uploading={uploadMutation.isPending}
                 uploadProgress={uploadProgress}
               />
+              {failedUploads.length > 0 && (
+                <p className="px-2 text-[10px] leading-relaxed text-destructive">
+                  Could not upload {failedUploads.join(", ")}.
+                </p>
+              )}
               {count > 0 && (
                 <ExtractButton
                   documentCount={count}
@@ -148,6 +159,10 @@ export function SourcesPanel({ corpusId, onCollapse }: Props) {
                   <div key={i} className="h-11 animate-pulse rounded-md bg-muted/60" />
                 ))}
               </div>
+            ) : isError ? (
+              <p className="px-2 py-6 text-center text-[11px] leading-relaxed text-destructive">
+                Documents could not be loaded.
+              </p>
             ) : count === 0 ? (
               <p className="px-2 py-6 text-center text-[11px] leading-relaxed text-muted-foreground/70">
                 No documents yet. Upload above to begin.

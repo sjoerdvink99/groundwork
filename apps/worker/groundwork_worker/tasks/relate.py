@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import uuid
 
 import numpy as np
@@ -7,22 +6,17 @@ from groundwork_shared.enums import PipelineStage
 from groundwork_shared.models import ClaimModel, CrossDocRelationModel
 from groundwork_shared.schemas import CrossDocRelationResult
 from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
-from sqlalchemy import select, tuple_
+from qdrant_client.models import Record
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from groundwork_worker._db import get_session
-from groundwork_worker._qdrant import (
-    COMPONENTS_COLLECTION,
-    component_filter,
-    get_qdrant_client,
-)
+from groundwork_worker._qdrant import scroll_components
 from groundwork_worker.app import celery_app
 from groundwork_worker.llm import extraction_config, get_llm_backend, structured_completion
 from groundwork_worker.progress import RedisReporter, mark_stage
 from groundwork_worker.prompts.relations import build_relation_prompt
 from groundwork_worker.reporting import SilentReporter, StageReporter
-
-logger = logging.getLogger(__name__)
 
 
 @celery_app.task(
@@ -40,28 +34,13 @@ def detect_relations(self, run_id: str, corpus_id: str, session_id: str | None =
 
 
 async def _relate_and_mark(run_id: str, corpus_id: str, session_id: str | None) -> None:
-    await mark_stage(run_id, PipelineStage.RELATING, 0.8)
+    await mark_stage(run_id, PipelineStage.RELATING, 0.75)
     await relate_corpus(corpus_id, reporter=RedisReporter(run_id), session_id=session_id)
 
 
-async def _scroll_claim_points(corpus_id: str) -> list:
-    qdrant = get_qdrant_client()
-    points: list = []
-    offset = None
-    while True:
-        batch, next_offset = await qdrant.scroll(
-            collection_name=COMPONENTS_COLLECTION,
-            scroll_filter=component_filter(corpus_id, "claim"),
-            with_vectors=True,
-            with_payload=True,
-            limit=1000,
-            offset=offset,
-        )
-        points.extend(batch)
-        if next_offset is None:
-            break
-        offset = next_offset
-    return points
+def _oldest_first(point: Record) -> tuple[int, str]:
+    year = (point.payload or {}).get("publication_year")
+    return (year or 0, str(point.id))
 
 
 async def relate_corpus(
@@ -74,14 +53,16 @@ async def relate_corpus(
     progress = reporter or SilentReporter()
     progress.start("relate", 0)
 
-    points = await _scroll_claim_points(corpus_id)
+    points = await scroll_components(corpus_id, "claim")
     if len(points) < 2:
         progress.finish("too few claims")
         return
 
-    claim_ids = [uuid.UUID(p.id) for p in points]
-    argument_ids = [uuid.UUID(p.payload["argument_id"]) for p in points]
-    document_ids = [p.payload.get("document_id") for p in points]
+    points.sort(key=_oldest_first)
+    payloads = [p.payload or {} for p in points]
+    claim_ids = [uuid.UUID(str(p.id)) for p in points]
+    argument_ids = [uuid.UUID(payload["argument_id"]) for payload in payloads]
+    document_ids = [payload.get("document_id") for payload in payloads]
 
     vectors = np.array([p.vector for p in points], dtype=np.float32)
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
@@ -110,21 +91,17 @@ async def relate_corpus(
             select(
                 CrossDocRelationModel.source_argument_id,
                 CrossDocRelationModel.target_argument_id,
-            ).where(
-                tuple_(
-                    CrossDocRelationModel.source_argument_id,
-                    CrossDocRelationModel.target_argument_id,
-                ).in_([(argument_ids[i], argument_ids[j]) for i, j in candidate_pairs])
-            )
+            ).where(CrossDocRelationModel.source_argument_id.in_(argument_ids))
         )
         existing_pairs = {
-            (row.source_argument_id, row.target_argument_id) for row in existing_result.all()
+            frozenset((row.source_argument_id, row.target_argument_id))
+            for row in existing_result.all()
         }
 
         new_pairs = [
             (i, j)
             for i, j in candidate_pairs
-            if (argument_ids[i], argument_ids[j]) not in existing_pairs
+            if frozenset((argument_ids[i], argument_ids[j])) not in existing_pairs
             and text_by_claim.get(claim_ids[i])
             and text_by_claim.get(claim_ids[j])
         ][: config.relate_max_pairs]
@@ -153,8 +130,8 @@ async def relate_corpus(
             progress.advance(rel.relation_type.value if rel else "unrelated")
             if rel and rel.confidence > config.relate_confidence_threshold:
                 return {
-                    "source_argument_id": argument_ids[i],
-                    "target_argument_id": argument_ids[j],
+                    "source_argument_id": argument_ids[j],
+                    "target_argument_id": argument_ids[i],
                     "relation_type": rel.relation_type.value,
                     "confidence": rel.confidence,
                 }
@@ -164,8 +141,7 @@ async def relate_corpus(
         rows = [r for r in results if r is not None]
 
         if rows:
-            stmt = insert(CrossDocRelationModel.__table__).values(rows).on_conflict_do_nothing()
-            await session.execute(stmt)
+            await session.execute(insert(CrossDocRelationModel).on_conflict_do_nothing(), rows)
             await session.commit()
 
         progress.finish(f"{len(rows)} relations from {len(new_pairs)} pairs")

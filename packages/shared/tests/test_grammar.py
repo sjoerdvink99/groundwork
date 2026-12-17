@@ -154,13 +154,6 @@ def test_check_well_formed_reports_violations():
     assert any("not admissible" in v for v in typed)
 
 
-def test_edge_kinds_match_the_wire_literal():
-    entities = REPO_ROOT / "apps" / "api" / "groundwork" / "domain" / "entities.py"
-    source = entities.read_text()
-    for kind in EdgeKind:
-        assert f'"{kind.value}"' in source
-
-
 def test_generated_typescript_is_fresh():
     spec = importlib.util.spec_from_file_location(
         "gen_grammar_ts", REPO_ROOT / "scripts" / "gen_grammar_ts.py"

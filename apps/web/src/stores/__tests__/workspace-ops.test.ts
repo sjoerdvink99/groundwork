@@ -69,8 +69,6 @@ function evidencePayload(): EvidencePayload {
   return {
     type: "evidence",
     hypothesis: { id: "h1", text: "claim under test" },
-    support_count: 2,
-    attack_count: 1,
     supporting: [piece("a1", "support"), piece("a2", "support")],
     opposing: [piece("a3", "attack")],
     evidence_pool_size: 3,
@@ -205,6 +203,21 @@ describe("P1 closure", () => {
     expect(ws.edges).toHaveLength(0);
   });
 
+  it("rejects operations that reuse an existing node id", () => {
+    const ws = emptyWorkspace();
+    const author = operationRecord("AUTHOR", "analyst", { id: "h1", kind: "claim", text: "one" });
+    const promote = operationRecord("PROMOTE", "analyst", {
+      id: "h1",
+      kind: "claim",
+      text: "two",
+      links: [],
+    });
+    expect(applyOperation(ws, author)).toBe(true);
+    expect(applyOperation(ws, author)).toBe(false);
+    expect(applyOperation(ws, promote)).toBe(false);
+    expect(ws.nodes).toHaveLength(1);
+  });
+
   it("rejects a theme with fewer than two members", () => {
     const ws = emptyWorkspace();
     const singleton = operationRecord("GROUP", "analyst", {
@@ -281,6 +294,56 @@ describe("P2 provenance", () => {
     for (const record of log) {
       expect(applyOperation(replayed, record)).toBe(true);
     }
+    expect(replayed).toEqual(live);
+  });
+
+  it("replays every kind of curation onto the recorded result", () => {
+    const live = emptyWorkspace();
+    const log: OperationRecord[] = [
+      operationRecord("RECORD", "agent", { result: result({ payload: evidencePayload() }) }),
+    ];
+    applyOperation(live, log[0]);
+    const recorded = evidencePayload();
+    const [first, second] = recorded.supporting;
+    const linked: EvidencePiece = {
+      ...first,
+      argument_id: "linked",
+      stance: "attack",
+      authored_link: true,
+    };
+    const states: EvidencePayload[] = [
+      {
+        ...recorded,
+        supporting: [second],
+        opposing: [
+          ...recorded.opposing,
+          { ...first, stance: "attack", prior_stance: "support" },
+          linked,
+        ],
+        neutral: [],
+      },
+      {
+        ...recorded,
+        supporting: [],
+        opposing: [...recorded.opposing, { ...first, stance: "attack", prior_stance: "support" }],
+        neutral: [{ ...second, stance: "neutral", prior_stance: "support", off_canvas: true }],
+      },
+      { ...recorded, neutral: [] },
+    ];
+    for (const state of states) {
+      for (const record of curationRecords("r1", live.results[0].payload, state)) {
+        expect(applyOperation(live, record)).toBe(true);
+        log.push(record);
+      }
+      const reached = live.results[0].payload as EvidencePayload;
+      const byKey = (pieces: EvidencePiece[] = []) =>
+        [...pieces].sort((a, b) => a.argument_id.localeCompare(b.argument_id));
+      expect(byKey(reached.supporting)).toEqual(byKey(state.supporting));
+      expect(byKey(reached.opposing)).toEqual(byKey(state.opposing));
+      expect(byKey(reached.neutral)).toEqual(byKey(state.neutral));
+    }
+    const replayed = emptyWorkspace();
+    for (const record of log) applyOperation(replayed, record);
     expect(replayed).toEqual(live);
   });
 
@@ -404,8 +467,6 @@ describe("P4 judgement determinism", () => {
       return {
         type: "evidence",
         hypothesis: { id: "h1", text: "claim under test" },
-        support_count: 2,
-        attack_count: 0,
         supporting: [piece("g1", "support"), piece("g2", "support")],
         opposing: [],
         evidence_pool_size: 2,
@@ -505,8 +566,6 @@ describe("narration staleness", () => {
       ...previous.opposing,
       { ...previous.supporting[0], stance: "attack", prior_stance: "support" },
     ];
-    curated.support_count = 1;
-    curated.attack_count = 2;
     expect(verdictSignature(curated)).not.toBe(verdictSignature(previous));
   });
 
@@ -532,8 +591,6 @@ describe("narration staleness", () => {
           id: "h1",
           label: "C1",
           text: "claim one",
-          support_count: first,
-          attack_count: 0,
           supporting: support(first),
           opposing: [],
         },
@@ -541,8 +598,6 @@ describe("narration staleness", () => {
           id: "h2",
           label: "C2",
           text: "claim two",
-          support_count: second,
-          attack_count: 0,
           supporting: support(second),
           opposing: [],
         },

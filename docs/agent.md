@@ -92,15 +92,15 @@ event: reasoning        → {agent, text}          honest, deterministic step na
                                                   rendered as a trace on the ResultNode — do not
                                                   drop it, it is the only proof that analyst
                                                   themes changed retrieval)
-event: agent.start      → {agent, step_id}
+event: agent.start      → {agent}
 event: search_result    → {argument_ids}          retrieval pool (workspace ops do NOT select
                                                  it in the substrate — the stance lens is the
                                                  only global substrate effect)
 event: citation_map     → {handles[]}             handle → {argument_id, component_id, number, …}
 event: operation.result → {operation, payload}     deterministic backend result (cards)
 event: message.delta    → {delta}
-event: agent.end        → {agent, step_id}
-event: agent.done       → {argument_ids, elapsed_ms, exit_reason, steps_completed}
+event: agent.end        → {agent}
+event: agent.done       → {argument_ids, elapsed_ms, exit_reason}
 event: error            → {message}
 ```
 
@@ -151,9 +151,9 @@ ordering confidence), and the result is a per-claim **tally** of supporting vs. 
 components keyed by `component_id`, so two components of one argument are two stance-bearing
 items that can bear oppositely. Pieces carry `component_id`, `component_type`, the component
 handle (`A2.G1`), `text`, `stance`, and `confidence` (order-only). No aggregated strength is
-computed. `POST /corpora/{id}/hypothesis/reweigh` recomputes the tally after analyst stance
-overrides without any LLM call; it accepts `component_id` and falls back to `argument_id` for
-payloads saved before the component migration.
+computed. After an analyst override the tally is recounted in the
+client (`tallyOf` in `lib/evidence.ts`), with no request and no model call; pieces are keyed by
+`component_id`, falling back to `argument_id` for payloads saved before the component migration.
 
 **The card and the narration must never disagree about who wins.** Competing claims carry a
 stable label (`C1`, `C2`, …) assigned in authored order by `run_hypothesis_operation`, emitted
@@ -168,8 +168,8 @@ Without the labels the narrator has no way to know which claim is "claim 2" on s
 invent an ordinal, which is how a card headed by C1 once got prose declaring C2 the winner.
 
 **Narration goes stale the moment the analyst overrides a stance.** The prose is generated
-once; the card recomputes live through `reweigh`. `updateResult` snapshots
-`verdictSignature(payload)` into `WorkspaceResult.narrationSignature` when the stream
+once; the card recounts live. `updateResult` snapshots the `verdictSignature`
+of the payload the model was given into `WorkspaceResult.narrationSignature` when the stream
 finishes, and `ResultNode` marks the text stale as soon as the current payload's signature
 diverges — the figures stay authoritative, the reading is flagged as written earlier.
 
@@ -244,7 +244,7 @@ them.
 
 **inquire.** Answers a free-text question grounded in the corpus (`run_inquiry` in
 `operations.py`), triggered by the command bar's `ask` directive. It pools the analyst's current
-selection ∪ a semantic search over the question (`_INQUIRE_POOL` cap), builds a handle table over
+selection, or a semantic search over the question when nothing is selected (`_INQUIRE_POOL` cap), builds a handle table over
 the pool, and emits an `inquire` payload (`{question, sources[]}`) rendered by `InquireCard` as the
 auditable grounding list. The analyst-persona narration (a longer-form nudge, `_INQUIRE_NUDGE`,
 that permits numbered plans) streams the answer with the same handle citations as every other op —

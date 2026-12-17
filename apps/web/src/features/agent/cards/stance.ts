@@ -1,5 +1,7 @@
 import type { EvidenceStance } from "@/lib/types";
 
+export type SetStance = (claimId: string, evidenceKey: string, stance: EvidenceStance) => void;
+
 export const NEXT_STANCE: Record<EvidenceStance, EvidenceStance> = {
   support: "attack",
   attack: "neutral",

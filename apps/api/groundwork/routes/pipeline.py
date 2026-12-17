@@ -1,17 +1,16 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, status
 from groundwork_shared.channels import (
     RUN_HEARTBEAT_TTL_SECONDS,
     run_heartbeat_key,
     run_progress_channel,
 )
 from groundwork_shared.enums import LlmSlot, PipelineStage
-from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
-from groundwork.deps import LLM_SESSION_COOKIE, get_db
-from groundwork.domain.entities import PipelineRunRead, PipelineTriggerRequest
+from groundwork.deps import LLM_SESSION_COOKIE, DbSession
+from groundwork.domain.entities import PipelineRunRead
 from groundwork.domain.estimate import ExtractionEstimate
 from groundwork.infrastructure.celery import get_celery_app, uncovered_queues
 from groundwork.infrastructure.openai import resolve_slot
@@ -57,9 +56,8 @@ async def _is_stalled(run: PipelineRunModel) -> bool:
 )
 async def trigger_pipeline(
     corpus_id: uuid.UUID,
-    http_request: Request,
-    request: PipelineTriggerRequest = PipelineTriggerRequest(),
-    db: AsyncSession = Depends(get_db),
+    request: Request,
+    db: DbSession,
 ) -> PipelineRunRead:
     doc_repo = DocumentRepository(db)
     docs = await doc_repo.list_by_corpus(corpus_id)
@@ -81,6 +79,7 @@ async def trigger_pipeline(
 
     pipeline_repo = PipelineRepository(db)
     run = await pipeline_repo.create_run(corpus_id, total_documents=len(docs))
+    await db.commit()
     await get_redis().set(run_heartbeat_key(str(run.id)), "1", ex=RUN_HEARTBEAT_TTL_SECONDS)
 
     get_celery_app().send_task(
@@ -89,7 +88,7 @@ async def trigger_pipeline(
             str(run.id),
             str(corpus_id),
             [str(d.id) for d in docs],
-            http_request.cookies.get(LLM_SESSION_COOKIE),
+            request.cookies.get(LLM_SESSION_COOKIE),
         ],
     )
 
@@ -97,26 +96,20 @@ async def trigger_pipeline(
 
 
 @router.get("/corpora/{corpus_id}/extraction-estimate")
-async def extraction_estimate(
-    corpus_id: uuid.UUID, db: AsyncSession = Depends(get_db)
-) -> ExtractionEstimate:
+async def extraction_estimate(corpus_id: uuid.UUID, db: DbSession) -> ExtractionEstimate:
     return await estimate_extraction(
         corpus_id, resolve_slot(LlmSlot.EXTRACTION), DocumentRepository(db)
     )
 
 
 @router.get("/corpora/{corpus_id}/pipeline/latest")
-async def latest_pipeline_run(
-    corpus_id: uuid.UUID, db: AsyncSession = Depends(get_db)
-) -> PipelineRunRead | None:
+async def latest_pipeline_run(corpus_id: uuid.UUID, db: DbSession) -> PipelineRunRead | None:
     run = await PipelineRepository(db).latest_run(corpus_id)
     return _run_to_read(run, await _is_stalled(run)) if run else None
 
 
 @router.get("/pipeline/{run_id}", response_model=PipelineRunRead)
-async def get_pipeline_run(
-    run_id: uuid.UUID, db: AsyncSession = Depends(get_db)
-) -> PipelineRunRead:
+async def get_pipeline_run(run_id: uuid.UUID, db: DbSession) -> PipelineRunRead:
     repo = PipelineRepository(db)
     run = await repo.get_run(run_id)
     if not run:
@@ -127,16 +120,3 @@ async def get_pipeline_run(
 @router.get("/pipeline/{run_id}/stream")
 async def stream_pipeline(run_id: uuid.UUID) -> EventSourceResponse:
     return EventSourceResponse(redis_sse_stream(run_progress_channel(str(run_id))))
-
-
-@router.post(
-    "/corpora/{corpus_id}/project",
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def trigger_projection(corpus_id: uuid.UUID) -> dict[str, str]:
-    run_id = str(uuid.uuid4())
-    get_celery_app().send_task(
-        "groundwork_worker.tasks.project.project_corpus",
-        args=[run_id, str(corpus_id)],
-    )
-    return {"run_id": run_id, "status": "dispatched"}

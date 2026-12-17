@@ -7,6 +7,7 @@ from groundwork_shared.models import DocumentBlockModel, DocumentModel, SegmentM
 from sqlalchemy import delete, select
 
 from groundwork_worker._db import get_session
+from groundwork_worker._qdrant import delete_document_components
 from groundwork_worker.app import celery_app
 from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.nlp.segmenter import Segment, segment_blocks
@@ -78,6 +79,7 @@ async def segment_stored_document(
 
 async def _store(document_id: str, segments: list[Segment]) -> None:
     document_uuid = uuid.UUID(document_id)
+    await delete_document_components(document_id)
     async with get_session() as session:
         await session.execute(delete(SegmentModel).where(SegmentModel.document_id == document_uuid))
         session.add_all(

@@ -33,7 +33,6 @@ def test_centroid_snaps_to_the_nearest_neighbor():
 
 
 def test_centroid_does_not_collapse_to_the_cloud_center():
-    # A claim close to one corner must land near that corner, not the mean of a spread.
     points = [
         (0.1, 0.1, 0.9),
         (0.9, 0.1, 0.55),
@@ -47,7 +46,6 @@ def test_centroid_does_not_collapse_to_the_cloud_center():
 
 
 def test_centroid_interpolates_between_two_equally_similar_clusters():
-    # Equal similarity to two clusters -> land between them, not snapped to either.
     result = weighted_centroid([(0.2, 0.5, 0.8), (0.8, 0.5, 0.8)])
     assert result is not None
     x, y = result
@@ -56,8 +54,6 @@ def test_centroid_interpolates_between_two_equally_similar_clusters():
 
 
 def test_centroid_always_stays_within_the_input_bounds():
-    # Softmax weights are a convex combination, so the placement can never extrapolate
-    # outside the neighbor cloud -> coordinates are always valid projection coords.
     points = [(0.05, 0.9, 0.91), (0.42, 0.11, 0.63), (0.88, 0.5, 0.4)]
     result = weighted_centroid(points)
     assert result is not None

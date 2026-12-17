@@ -2,7 +2,6 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 
 interface Props {
   children: ReactNode;
-  fallback?: ReactNode;
 }
 
 interface State {
@@ -23,11 +22,9 @@ export class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        this.props.fallback ?? (
-          <div className="flex items-center justify-center h-full text-sm text-muted-foreground">
-            Something went wrong rendering this view.
-          </div>
-        )
+        <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+          Something went wrong rendering this view.
+        </div>
       );
     }
     return this.props.children;

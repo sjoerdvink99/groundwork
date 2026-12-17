@@ -320,7 +320,6 @@ export interface AgentDonePayload {
   argument_ids: string[];
   elapsed_ms: number;
   exit_reason: "complete" | "error";
-  steps_completed: number;
 }
 
 export interface RoutePayload {
@@ -349,12 +348,10 @@ export interface CitationMapPayload {
 
 export interface AgentStartPayload {
   agent: string;
-  step_id: string | null;
 }
 
 export interface AgentEndPayload {
   agent: string;
-  step_id: string | null;
 }
 
 export type Robustness = "exposed" | "thin" | "supported";
@@ -521,6 +518,7 @@ export type EvidencePiece = {
   theme?: string | null;
   prior_stance?: EvidenceStance;
   authored_link?: boolean;
+  off_canvas?: boolean;
 };
 
 export type ThemeContribution = {
@@ -535,8 +533,6 @@ export type ThemeContribution = {
 export type EvidencePayload = {
   type: "evidence";
   hypothesis: { id: string; text: string };
-  support_count: number;
-  attack_count: number;
   supporting: EvidencePiece[];
   opposing: EvidencePiece[];
   neutral?: EvidencePiece[];
@@ -548,8 +544,6 @@ export type WeighHypothesis = {
   id: string;
   label?: string;
   text: string;
-  support_count: number;
-  attack_count: number;
   supporting: EvidencePiece[];
   opposing: EvidencePiece[];
   neutral?: EvidencePiece[];

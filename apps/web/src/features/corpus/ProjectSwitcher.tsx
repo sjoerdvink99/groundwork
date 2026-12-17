@@ -87,7 +87,10 @@ export function ProjectSwitcher({ corpusId, corpusName }: Props) {
         </div>
         <div className="border-t p-1">
           <button
-            onClick={() => setCreating(true)}
+            onClick={() => {
+              close();
+              setCreating(true);
+            }}
             className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[12px] font-medium text-primary transition-colors hover:bg-accent"
           >
             <FolderPlus size={13} className="shrink-0" />

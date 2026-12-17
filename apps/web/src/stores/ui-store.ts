@@ -49,8 +49,6 @@ interface UIState {
   setZoomDensity: (density: ZoomDensity) => void;
   setPanelAxis: (space: SubstrateSpace, axis: "x" | "y", attr: AttrId) => void;
   setPanelColor: (space: SubstrateSpace, color: ColorChannel) => void;
-  setPanelFilterAttr: (space: SubstrateSpace, attr: AttrId | null) => void;
-  resetPanelEncoding: (space: SubstrateSpace) => void;
 }
 
 export const useUIStore = create<UIState>()(
@@ -111,16 +109,6 @@ export const useUIStore = create<UIState>()(
       setPanelColor: (space, color) =>
         set((state) => {
           state.panelEncodings[space].color = color;
-        }),
-
-      setPanelFilterAttr: (space, attr) =>
-        set((state) => {
-          state.panelEncodings[space].filterAttr = attr;
-        }),
-
-      resetPanelEncoding: (space) =>
-        set((state) => {
-          state.panelEncodings[space] = { ...DEFAULT_ENCODING };
         }),
     })),
     {

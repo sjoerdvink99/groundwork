@@ -12,7 +12,6 @@ describe("topTermsPerGroup", () => {
     expect(labels.get("a")?.toLowerCase()).toContain("semiconductor");
     expect(labels.get("b")?.toLowerCase()).toContain("climate");
     expect(labels.get("c")?.toLowerCase()).toContain("trade");
-    // "policy" appears in every group (idf ≈ 0) so it must never be the label
     for (const label of labels.values()) expect(label.toLowerCase()).not.toContain("policy");
   });
 

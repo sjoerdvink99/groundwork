@@ -5,7 +5,9 @@ import type {
   OperationResultPayload,
   UseCase,
 } from "@/lib/types";
-import type { OperationParams, OperationRecord } from "@/stores/workspace-ops";
+import { tallyTier } from "@/features/agent/cards/stance";
+import { claimsOf, isStancePayload } from "@/lib/evidence";
+import type { OperationRecord } from "@/stores/workspace-ops";
 import type {
   Assessment,
   SemanticGroup,
@@ -31,7 +33,6 @@ interface BriefFrame {
   themes: string;
   findings: string;
   workingSet: string;
-  verdicts: [string, string, string, string];
 }
 
 const DEFAULT_FRAME: BriefFrame = {
@@ -41,7 +42,6 @@ const DEFAULT_FRAME: BriefFrame = {
   themes: "Analyst themes",
   findings: "Findings",
   workingSet: "Working set",
-  verdicts: ["Well supported", "Mixed support", "Weakly supported", "Unsupported"],
 };
 
 const FRAMES: Record<UseCase, BriefFrame> = {
@@ -52,12 +52,6 @@ const FRAMES: Record<UseCase, BriefFrame> = {
     themes: "Analytic organization",
     findings: "Supporting analysis",
     workingSet: "Assessed material",
-    verdicts: [
-      "High confidence — well supported",
-      "Moderate confidence — mixed support",
-      "Low confidence — weakly supported",
-      "Unsupported",
-    ],
   },
   science: {
     title: "Review synthesis",
@@ -66,12 +60,6 @@ const FRAMES: Record<UseCase, BriefFrame> = {
     themes: "Corpus organization",
     findings: "Analysis",
     workingSet: "Reviewed material",
-    verdicts: [
-      "Strong evidential support",
-      "Mixed findings",
-      "Weak support",
-      "Unsupported in the corpus",
-    ],
   },
   policy: {
     title: "Policy brief",
@@ -80,7 +68,6 @@ const FRAMES: Record<UseCase, BriefFrame> = {
     themes: "Thematic organization",
     findings: "Analysis",
     workingSet: "Source material",
-    verdicts: ["Well supported", "Contested", "Weakly supported", "Unsupported"],
   },
 };
 
@@ -104,6 +91,7 @@ const ASSESSMENT_LABELS: Record<Assessment, string> = {
 };
 
 interface Grounding {
+  testedText: string;
   supporting: EvidencePiece[];
   opposing: EvidencePiece[];
   poolSize: number;
@@ -138,70 +126,63 @@ function cell(text: string): string {
   return clean(text).replace(/\|/g, "\\|");
 }
 
-function verdict(support: number, attack: number, frame: BriefFrame): string {
-  if (attack === 0) return frame.verdicts[0];
-  if (support > attack) return frame.verdicts[1];
-  if (support === attack) return frame.verdicts[2];
-  return frame.verdicts[3];
-}
-
 function describeRecord(record: OperationRecord): string {
   switch (record.name) {
     case "MATERIALIZE": {
-      const params = record.params as OperationParams["MATERIALIZE"];
+      const { params } = record;
       if ("theme" in params) return "Placed a theme on the canvas";
       const n = params.components.length;
       return `Materialized ${n} corpus component${n === 1 ? "" : "s"}`;
     }
     case "AUTHOR": {
-      const params = record.params as OperationParams["AUTHOR"];
+      const { params } = record;
       return params.kind ? `Authored a ${params.kind}` : "Revised authored text";
     }
     case "LINK": {
-      const params = record.params as OperationParams["LINK"];
+      const { params } = record;
       return `Linked ${params.relation}`;
     }
     case "RELABEL": {
-      const params = record.params as OperationParams["RELABEL"];
+      const { params } = record;
       return `Relabelled a link to ${params.relation}`;
     }
     case "DELETE": {
-      const params = record.params as OperationParams["DELETE"];
+      const { params } = record;
       if (params.nodeId) return "Removed a node";
       if (params.edgeId) return "Removed a link";
       if (params.resultId) return "Removed a result";
       return "Removed a theme from the canvas";
     }
     case "GROUP": {
-      const params = record.params as OperationParams["GROUP"];
+      const { params } = record;
       return `Grouped ${params.group.componentIds.length} components as "${clean(params.group.label)}"`;
     }
     case "INTERPRET": {
-      const params = record.params as OperationParams["INTERPRET"];
+      const { params } = record;
       return params.label !== undefined ? "Renamed a theme" : "Interpreted a theme";
     }
     case "DISSOLVE":
       return "Dissolved a theme";
     case "OVERRIDE": {
-      const params = record.params as OperationParams["OVERRIDE"];
-      return `Overrode a stance to ${params.stance}`;
+      const { params } = record;
+      return params.stance ? `Overrode a stance to ${params.stance}` : "Withdrew linked evidence";
     }
     case "SET_ASIDE": {
-      const params = record.params as OperationParams["SET_ASIDE"];
+      const { params } = record;
       return params.aside ? "Set evidence aside" : "Restored set-aside evidence";
     }
     case "ASSESS": {
-      const params = record.params as OperationParams["ASSESS"];
+      const { params } = record;
       return params.assessment
         ? `Assessed a component as ${params.assessment}`
         : "Cleared an assessment";
     }
     case "PROMOTE": {
-      const params = record.params as OperationParams["PROMOTE"];
+      const { params } = record;
       return `Adopted a generated ${params.kind}`;
     }
     case "RECORD": {
-      const params = record.params as OperationParams["RECORD"];
+      const { params } = record;
       return `Ran ${params.result.label}`;
     }
   }
@@ -253,23 +234,15 @@ function narration(
 
 function latestGroundings(results: WorkspaceResult[]): Map<string, Grounding> {
   const groundings = new Map<string, Grounding>();
-  for (const result of results) {
-    const payload = result.payload;
-    if (!payload) continue;
-    if (payload.type === "evidence") {
-      groundings.set(payload.hypothesis.id, {
-        supporting: payload.supporting,
-        opposing: payload.opposing,
+  for (const { payload } of results) {
+    if (!isStancePayload(payload)) continue;
+    for (const { id, text, pieces } of claimsOf(payload)) {
+      groundings.set(id, {
+        testedText: text,
+        supporting: pieces.filter((p) => p.stance === "support"),
+        opposing: pieces.filter((p) => p.stance === "attack"),
         poolSize: payload.evidence_pool_size,
       });
-    } else if (payload.type === "weigh") {
-      for (const hypothesis of payload.hypotheses) {
-        groundings.set(hypothesis.id, {
-          supporting: hypothesis.supporting,
-          opposing: hypothesis.opposing,
-          poolSize: payload.evidence_pool_size,
-        });
-      }
     }
   }
   return groundings;
@@ -329,7 +302,9 @@ export function buildBrief(input: BriefInput): string {
   const evidenceNotes = nodes.filter(
     (n) => n.origin === "authored" && n.componentType === "grounds" && n.text.trim(),
   );
-  const corpusPills = nodes.filter((n) => n.origin !== "authored");
+  const workingSet = nodes.filter(
+    (n) => n.text.trim() && !authoredClaims.includes(n) && !evidenceNotes.includes(n),
+  );
   const findings = results.filter(
     (r) => r.status === "done" && !isClaimGrounding(r.payload) && r.text.trim(),
   );
@@ -364,13 +339,16 @@ export function buildBrief(input: BriefInput): string {
         out.push("", "Not yet weighed against the corpus.");
         continue;
       }
+      if (grounding.testedText.trim() !== claim.text.trim()) {
+        out.push("", `*Reworded since it was tested as: ${clean(grounding.testedText)}*`);
+      }
       const assessment = assessments[claim.componentId];
       const recorded = assessment ? ` · analyst verdict: ${ASSESSMENT_LABELS[assessment]}` : "";
       const bearing = grounding.supporting.length + grounding.opposing.length;
       if (bearing === 0) {
         out.push(
           "",
-          `**No bearing evidence** — none of the ${grounding.poolSize} weighed corpus argument${grounding.poolSize === 1 ? "" : "s"} bore on this claim${recorded}.`,
+          `**No bearing evidence** — none of the ${grounding.poolSize} weighed evidence component${grounding.poolSize === 1 ? "" : "s"} bore on this claim${recorded}.`,
         );
         continue;
       }
@@ -378,7 +356,7 @@ export function buildBrief(input: BriefInput): string {
       const attack = grounding.opposing.length;
       out.push(
         "",
-        `**${verdict(support, attack, frame)} — +${support} / −${attack}** (weighed over ${grounding.poolSize} corpus argument${grounding.poolSize === 1 ? "" : "s"}${recorded})`,
+        `**${tallyTier(support, attack)} — +${support} / −${attack}** (weighed over ${grounding.poolSize} evidence component${grounding.poolSize === 1 ? "" : "s"}${recorded})`,
       );
       out.push("", ...evidenceTable(grounding));
     }
@@ -389,7 +367,7 @@ export function buildBrief(input: BriefInput): string {
     for (const note of evidenceNotes) {
       out.push("", `### ${labels.get(note.id) ?? "E"} — ${clean(note.text)}`);
       const impact = impacts.get(note.id);
-      if (impact) out.push("", ...impactLines(impact));
+      if (impact?.note.text === note.text) out.push("", ...impactLines(impact));
       else out.push("", "Impact not yet traced.");
     }
   }
@@ -427,7 +405,7 @@ export function buildBrief(input: BriefInput): string {
     }
   }
 
-  if (corpusPills.length > 0) {
+  if (workingSet.length > 0) {
     out.push(
       "",
       `## ${frame.workingSet}`,
@@ -435,10 +413,10 @@ export function buildBrief(input: BriefInput): string {
       "| Component | Assessment | Text |",
       "| --- | --- | --- |",
     );
-    for (const pill of corpusPills) {
+    for (const pill of workingSet) {
       const assessment = assessments[pill.componentId];
       out.push(
-        `| ${pill.componentType}${pill.origin === "generated" ? " (generated)" : ""} | ${assessment ? ASSESSMENT_LABELS[assessment] : "—"} | ${cell(pill.text)} |`,
+        `| ${pill.componentType}${pill.origin === "substrate" ? "" : ` (${pill.origin})`} | ${assessment ? ASSESSMENT_LABELS[assessment] : "—"} | ${cell(pill.text)} |`,
       );
     }
   }

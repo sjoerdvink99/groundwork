@@ -51,7 +51,7 @@ export function SearchBar({ corpusId }: Props) {
     return () => clearTimeout(timer);
   }, [raw]);
 
-  const { data, isFetching } = useCorpusSearch(corpusId, query);
+  const { data, isFetching, isError } = useCorpusSearch(corpusId, query);
   const results = data?.results ?? [];
 
   useEffect(() => {
@@ -72,6 +72,11 @@ export function SearchBar({ corpusId }: Props) {
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Escape") {
+      close();
+      inputRef.current?.blur();
+      return;
+    }
     if (!open || results.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -82,9 +87,6 @@ export function SearchBar({ corpusId }: Props) {
     } else if (e.key === "Enter") {
       e.preventDefault();
       select(results[activeIndex]);
-    } else if (e.key === "Escape") {
-      close();
-      inputRef.current?.blur();
     }
   }
 
@@ -99,7 +101,10 @@ export function SearchBar({ corpusId }: Props) {
       <input
         ref={inputRef}
         value={raw}
-        onChange={(e) => setRaw(e.target.value)}
+        onChange={(e) => {
+          setRaw(e.target.value);
+          setOpen(true);
+        }}
         onFocus={() => setOpen(true)}
         onKeyDown={onKeyDown}
         placeholder="Search this corpus…"
@@ -117,7 +122,7 @@ export function SearchBar({ corpusId }: Props) {
           <p className="px-3 py-4 text-center text-[11px] text-muted-foreground/70">Searching…</p>
         ) : results.length === 0 ? (
           <p className="px-3 py-4 text-center text-[11px] text-muted-foreground/70">
-            No matches in this corpus
+            {isError ? "Search is unavailable" : "No matches in this corpus"}
           </p>
         ) : (
           <div className="gw-scroll max-h-[360px] overflow-y-auto py-1">

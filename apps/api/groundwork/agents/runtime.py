@@ -139,7 +139,6 @@ class AgentRuntime:
                     argument_ids=[str(uid) for uid in result.argument_ids],
                     elapsed_ms=elapsed,
                     exit_reason="complete",
-                    steps_completed=1,
                 ),
             )
         except Exception as exc:

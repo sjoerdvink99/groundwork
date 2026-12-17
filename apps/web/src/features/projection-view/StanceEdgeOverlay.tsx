@@ -1,3 +1,4 @@
+import { bezierPath, STRUCTURE_ARC } from "./edge-path";
 import { useMemo } from "react";
 import type { SubstrateSpace } from "@/lib/types";
 import type { PhantomNode } from "./phantoms";
@@ -13,19 +14,6 @@ interface Props {
   width: number;
   height: number;
   panelTransforms: Record<string, Transform>;
-}
-
-function bezierPath(sx: number, sy: number, tx: number, ty: number): string {
-  const dx = tx - sx;
-  const dy = ty - sy;
-  const dist = Math.hypot(dx, dy);
-  if (dist < 1) return `M ${sx} ${sy}`;
-  const mx = (sx + tx) / 2;
-  const my = (sy + ty) / 2;
-  const offset = dist * 0.12;
-  const px = (-dy / dist) * offset;
-  const py = (dx / dist) * offset;
-  return `M ${sx} ${sy} Q ${mx + px} ${my + py}, ${tx} ${ty}`;
 }
 
 export function StanceEdgeOverlay({
@@ -62,7 +50,7 @@ export function StanceEdgeOverlay({
       {edges.map((e) => (
         <path
           key={e.id}
-          d={bezierPath(e.sx, e.sy, e.tx, e.ty)}
+          d={bezierPath(e.sx, e.sy, e.tx, e.ty, STRUCTURE_ARC)}
           fill="none"
           stroke={e.color}
           strokeWidth={e.width}

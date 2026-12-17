@@ -85,21 +85,25 @@ export function Workbench({ corpusId }: Props) {
         ) : (
           <>
             <div className="flex shrink-0 flex-col border-r" style={{ width: sourcesWidth }}>
-              <SourcesPanel corpusId={corpusId} onCollapse={() => setSourcesCollapsed(true)} />
+              <SourcesPanel
+                key={corpusId}
+                corpusId={corpusId}
+                onCollapse={() => setSourcesCollapsed(true)}
+              />
             </div>
-            <ResizeHandle direction="horizontal" onDelta={onSourcesDelta} />
+            <ResizeHandle onDelta={onSourcesDelta} />
           </>
         )}
 
         <div className="flex shrink-0 flex-col border-r" style={{ width: substrateWidth }}>
           <ErrorBoundary>
-            <ProjectionView corpusId={corpusId} />
+            <ProjectionView key={corpusId} corpusId={corpusId} />
           </ErrorBoundary>
         </div>
-        <ResizeHandle direction="horizontal" onDelta={onSubstrateDelta} />
+        <ResizeHandle onDelta={onSubstrateDelta} />
 
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          {corpusId ? <WorkspaceCanvas corpusId={corpusId} /> : <EmptyWorkspace />}
+          {corpusId ? <WorkspaceCanvas key={corpusId} corpusId={corpusId} /> : <EmptyWorkspace />}
         </div>
 
         {openArgumentId && (

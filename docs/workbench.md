@@ -163,10 +163,9 @@ All ground free text in the corpus: retrieve → batched LLM stance classificati
 (`agents/stance.py`) → for evidence/weigh a per-claim **tally** of supporting vs. opposing
 components, streamed headlessly like any operation (`agents/hypothesis.py`). Cards
 `EvidenceCard`/`WeighCard`/`ImpactCard` render a support summary (`+n / −m` + tier) / ranked
-leaderboard / strengthens–weakens list with **click-to-override stance**, recomputed live via
-`POST /corpora/{id}/hypothesis/reweigh` (`routes/hypothesis.py`, pure recompute, no LLM);
-overrides sync back into the stored result payload (`onPayloadChange` →
-`workspace-store.updateResult`) so the substrate lens follows. The `EvidenceCard` also carries a
+leaderboard / strengthens–weakens list with **click-to-override stance**, recounted at once;
+each click is an OVERRIDE or SET_ASIDE operation on the stored result (`onSetStance` →
+`workspace-store.setStance`), so the cards hold no state of their own and the substrate lens follows. The `EvidenceCard` also carries a
 **what-if set-aside** column (stance → neutral drops the item and re-tallies), and a
 **verdict recorder** (Confirm/Question/Reject) that writes a durable `assessment`
 keyed to the authored claim (`authored:<id>`), shown as a shield on the `ClaimPill` and carried
@@ -337,11 +336,10 @@ cascades them down their column so tall cards never overlap.
 result, then `applyCuration` translates each transition into a stance mutation — removing a pill
 sets its evidence aside (`stance→neutral`, remembering `prior_stance`), re-adding restores it, an
 authored link to a claim pill **overrides** the LLM stance (`LINK_STANCE`, adding a piece if the
-argument was outside the pool), and deleting the link reverts it. The result is debounced through
-the existing pure `POST /corpora/{id}/hypothesis/reweigh` (no LLM) and written back onto the
-payload, so the tally, cards, stance edges and the substrate lens all move together. Set-aside
-pieces are kept in a `neutral` bucket on the payload so the cards and a later reweigh can still see
-them. The **"Themes changed" retest chip** is mode-aware (`retestOperation` in `claim-stats.ts`): if
+argument was outside the pool), and deleting the link reverts it. The target state goes to
+`curateResult`, which applies the difference as OVERRIDE/SET_ASIDE records, so the tally, cards, stance edges and the substrate lens all move together. Set-aside
+pieces are kept in a `neutral` bucket on the payload so the cards and a later tally can still see
+them. The **Retest chip** (it fires when a theme, an assessment, or the claim's own wording changed since the test) is mode-aware (`retestOperation` in `claim-stats.ts`): if
 any stale claim was last tested via `weigh`, it re-runs one Compare over all claims (keeping the
 shared-pool ACH comparison) instead of N individual `evidence` runs.
 
@@ -453,7 +451,7 @@ derived cross-space edges.
 (`WeighMatrix.tsx`, pure logic + diagnosticity in `weigh-matrix.ts`.) The weigh card defaults to
 an evidence × hypothesis matrix (Heuer's Analysis of Competing Hypotheses) — rows sorted by
 **diagnosticity** (2 = supports one claim while opposing another, amber ◆), flat stance cells
-(+/−/·) that click-to-cycle through the existing reweigh endpoint; a toggle switches to the
+(+/−/·) that click-to-cycle through `setStance`; a toggle switches to the
 ranked leaderboard. Weigh result nodes render wide (520px) to fit the matrix. Corpus claim pills offer **Test as claim** in the context menu, promoting them to
 authored claims so data-defined and human-defined hypotheses compete in the same weigh.
 
@@ -475,7 +473,7 @@ or withdraw, `apply.ts::balanceResultPayload` re-stances the piece with **single
 the target claim gets support/attack, and the same evidence is **set aside for every other claim** (so
 dragging "records" from the _Yes_ center to the _No_ center moves its support: Yes falls, No rises).
 The whole change runs through the **existing** curation path — `applyCuration` → pure
-`reweigh` → `curateResult`, which diffs the payloads into **OVERRIDE/SET_ASIDE** log records — so a
+`curateResult`, which diffs the payloads into **OVERRIDE/SET_ASIDE** log records — so a
 Balance drop is tallied and logged identically to drawing an authored evidence→claim link, and P2/P3
 hold (tested in `balance/__tests__/apply.test.ts`). Stance is **discrete** (support/attack/neutral);
 proximity never sets a continuous weight, and no numeric field is displayed. Positions stay unlogged

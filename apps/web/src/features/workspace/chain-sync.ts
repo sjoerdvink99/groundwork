@@ -1,18 +1,10 @@
+import { pieceKey } from "@/lib/evidence";
 import type {
-  EvidencePayload,
   EvidencePiece,
   EvidenceStance,
   ToulminComponentType,
   ToulminEdgeType,
-  WeighHypothesis,
-  WeighPayload,
 } from "@/lib/types";
-import type {
-  ReweighEvidenceInput,
-  ReweighHypothesisResult,
-  ReweighRequestBody,
-} from "./hypothesis-api";
-import { pieceKey } from "./piece-key";
 
 export const LINK_STANCE: Partial<Record<ToulminEdgeType, EvidenceStance>> = {
   GROUNDS_FOR: "support",
@@ -32,6 +24,7 @@ const LINK_RATIONALE = "Linked by analyst on the workspace.";
 function restored(piece: EvidencePiece, stance: EvidenceStance): EvidencePiece {
   const next = { ...piece, stance };
   delete next.prior_stance;
+  delete next.off_canvas;
   return next;
 }
 
@@ -58,23 +51,6 @@ export function emptyEvents(): CurationEvents {
     clearedLinkKeys: new Set(),
     linkTargets: new Map(),
   };
-}
-
-export function hasEvents(events: CurationEvents): boolean {
-  return (
-    events.removedKeys.size > 0 ||
-    events.restoredKeys.size > 0 ||
-    events.linkStances.size > 0 ||
-    events.clearedLinkKeys.size > 0
-  );
-}
-
-export function allPieces(hypothesis: {
-  supporting: EvidencePiece[];
-  opposing: EvidencePiece[];
-  neutral?: EvidencePiece[];
-}): EvidencePiece[] {
-  return [...hypothesis.supporting, ...hypothesis.opposing, ...(hypothesis.neutral ?? [])];
 }
 
 export function applyCuration(
@@ -111,14 +87,19 @@ export function applyCuration(
     }
 
     if (events.removedKeys.has(key) && piece.stance !== "neutral") {
-      next.push({ ...piece, stance: "neutral", prior_stance: piece.prior_stance ?? piece.stance });
+      next.push({
+        ...piece,
+        stance: "neutral",
+        prior_stance: piece.prior_stance ?? piece.stance,
+        off_canvas: true,
+      });
       changed = true;
       continue;
     }
 
     if (
       events.restoredKeys.has(key) &&
-      piece.stance === "neutral" &&
+      piece.off_canvas &&
       piece.prior_stance &&
       piece.prior_stance !== "neutral"
     ) {
@@ -150,74 +131,4 @@ export function applyCuration(
   }
 
   return { pieces: next, changed };
-}
-
-function splitPieces(pieces: EvidencePiece[]): {
-  supporting: EvidencePiece[];
-  opposing: EvidencePiece[];
-  neutral: EvidencePiece[];
-} {
-  return {
-    supporting: pieces.filter((p) => p.stance === "support"),
-    opposing: pieces.filter((p) => p.stance === "attack"),
-    neutral: pieces.filter((p) => p.stance === "neutral"),
-  };
-}
-
-export function withPieces<T extends WeighHypothesis | EvidencePayload>(
-  target: T,
-  pieces: EvidencePiece[],
-): T {
-  return { ...target, ...splitPieces(pieces) };
-}
-
-export function buildReweighBody(
-  hypotheses: { id: string; text: string }[],
-  piecesByHypothesis: Map<string, EvidencePiece[]>,
-): ReweighRequestBody {
-  const pool = new Map<string, ReweighEvidenceInput>();
-  for (const hypothesis of hypotheses) {
-    for (const piece of piecesByHypothesis.get(hypothesis.id) ?? []) {
-      const key = pieceKey(piece);
-      const entry = pool.get(key) ?? {
-        argument_id: piece.argument_id,
-        component_id: piece.component_id,
-        component_type: piece.component_type,
-        stances: {},
-      };
-      entry.stances[hypothesis.id] = { stance: piece.stance };
-      pool.set(key, entry);
-    }
-  }
-  return { hypotheses, evidence: [...pool.values()] };
-}
-
-export function applyReweighToEvidence(
-  payload: EvidencePayload,
-  result: ReweighHypothesisResult,
-): EvidencePayload {
-  return {
-    ...withPieces(payload, allPieces(payload)),
-    support_count: result.support_count,
-    attack_count: result.attack_count,
-  };
-}
-
-export function applyReweighToWeigh(
-  payload: WeighPayload,
-  results: ReweighHypothesisResult[],
-): WeighPayload {
-  const byId = new Map(results.map((r) => [r.id, r]));
-  return {
-    ...payload,
-    hypotheses: payload.hypotheses.map((hypothesis) => {
-      const result = byId.get(hypothesis.id);
-      if (!result) return hypothesis;
-      return {
-        ...withPieces(hypothesis, allPieces(hypothesis)),
-        support_count: result.support_count,
-        attack_count: result.attack_count,
-      };
-    }),
-  };
 }

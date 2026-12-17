@@ -76,8 +76,8 @@ async def draft_component(
         LlmMessage(role="user", content=_user_turn(kind, seed, context)),
     ]
     try:
-        resp = await provider.complete_with_tools(messages, [], temperature=0.2, max_tokens=140)
+        content = await provider.complete(messages, temperature=0.2, max_tokens=140)
     except Exception as exc:
         logger.warning("draft_failed kind=%s error=%s", kind.value, exc)
         return ""
-    return clean_draft(resp.content)
+    return clean_draft(content)

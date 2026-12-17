@@ -1,6 +1,7 @@
 import asyncio
 import uuid
 from datetime import UTC, datetime
+from typing import Protocol
 
 from celery import chain, chord, group
 from groundwork_shared.enums import PipelineStage
@@ -24,6 +25,10 @@ from groundwork_worker.tasks.resolve_temporal import resolve_temporal
 from groundwork_worker.tasks.segment import segment_document
 from groundwork_worker.tasks.similarities import compute_warrant_similarities
 from groundwork_worker.tasks.verify import verify_warrants
+
+
+class FailedRequest(Protocol):
+    task: str
 
 
 @celery_app.task(name="groundwork_worker.tasks.orchestrate.run_pipeline", bind=True)
@@ -54,8 +59,8 @@ def run_pipeline(
         merge_coreferent_claims.si(run_id, corpus_id, session_id),
         compute_warrant_similarities.si(run_id, corpus_id),
         cluster_claims.si(run_id, corpus_id, session_id),
-        build_communities.si(run_id, corpus_id, session_id),
         detect_relations.si(run_id, corpus_id, session_id),
+        build_communities.si(run_id, corpus_id, session_id),
         resolve_temporal.si(run_id, corpus_id),
         project_corpus.si(run_id, corpus_id),
         complete_run.si(run_id, corpus_id),
@@ -68,8 +73,9 @@ def run_pipeline(
 
 
 @celery_app.task(name="groundwork_worker.tasks.orchestrate.fail_pipeline")
-def fail_pipeline(failed_task_id: str, run_id: str) -> None:
-    message = f"Task {failed_task_id} failed"
+def fail_pipeline(request: FailedRequest, exc: Exception, traceback: object, run_id: str) -> None:
+    stage = request.task.rsplit(".", 1)[-1]
+    message = f"{stage} failed: {type(exc).__name__}"
     asyncio.run(_mark_failed(run_id, message))
     publish_run_failed(run_id, message)
 

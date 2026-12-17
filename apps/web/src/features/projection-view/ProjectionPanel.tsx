@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
-import { createPortal } from "react-dom";
-import { TOULMIN_COLORS } from "@/lib/colors";
 import { PANEL_TITLE_CLASS } from "@/lib/constants";
 import { useElementSize } from "@/lib/hooks/use-element-size";
 import { KindMark } from "@/components/KindMark";
-import { MARK_INK, markPath, markRadius, TOULMIN_SHAPES, traceMark } from "@/lib/shapes";
-import type { Document, ToulminComponentType } from "@/lib/types";
+import type { Document } from "@/lib/types";
 import type { LensStance } from "@/stores/lens-store";
 import { useUIStore } from "@/stores/ui-store";
 import { NodeTooltip } from "./NodeTooltip";
@@ -17,7 +14,7 @@ import type { AxisScale, ColorScale } from "./attributes";
 import type { PhantomNode } from "./phantoms";
 import type { ClusterCentroid } from "./clusters";
 import type { PanelGroupView } from "./groups";
-import { hullRegion, hullTop, regionArea, regionContains, regionPath } from "./hull";
+import { regionContains } from "./hull";
 import { buildLabelLayout, type PlotRect } from "./labels";
 import type { PanelConfig, ProjectedNode } from "./types";
 import {
@@ -28,6 +25,17 @@ import {
   type Transform,
   type ZoomBounds,
 } from "./zoom";
+import { AxisTicks } from "./AxisTicks";
+import { ColorLegend } from "./ColorLegend";
+import { CrossHoverMarker } from "./CrossHoverMarker";
+import { drawPanel, LENS_COLORS } from "./draw-panel";
+import {
+  HULL_LABEL_DISSOLVE_GAP,
+  HULL_LABEL_HIT_HEIGHT,
+  layoutHulls,
+  type PanelHull,
+} from "./hull-layout";
+import { HullLayer } from "./HullLayer";
 
 interface TooltipState {
   node: ProjectedNode;
@@ -46,21 +54,6 @@ interface GistTooltipState {
   clientX: number;
   clientY: number;
 }
-
-const LENS_COLORS: Record<LensStance, string> = {
-  support: TOULMIN_COLORS.backing,
-  attack: TOULMIN_COLORS.rebuttal,
-  mixed: TOULMIN_COLORS.warrant,
-};
-
-const PHANTOM_KINDS: Record<PhantomNode["kind"], ToulminComponentType> = {
-  claim: "claim",
-  evidence: "grounds",
-  backing: "backing",
-  warrant: "warrant",
-  qualifier: "qualifier",
-  rebuttal: "rebuttal",
-};
 
 interface BrushRect {
   nx0: number;
@@ -113,29 +106,10 @@ interface Props {
 
 const PAD_TOP = { top: 28, right: 12, bottom: 12, left: 12 } as const;
 const PAD_BOTTOM = { top: 12, right: 12, bottom: 28, left: 12 } as const;
-const NODE_R = 4.5;
-const NODE_R_LIT = 6.5;
-const NODE_R_DIM = 3.5;
 const DRAG_THRESHOLD = 5;
-const HULL_PAD = 16;
-const GROUP_HUE = "var(--color-primary)";
-const HULL_LABEL_FONT = 9.5;
-const HULL_LABEL_CHAR_WIDTH = 0.55;
-const HULL_LABEL_COUNT_WIDTH = 14;
-const HULL_LABEL_HIT_HEIGHT = 15;
-const HULL_LABEL_DISSOLVE_GAP = 18;
 const GIST_DWELL_MS = 1400;
 const GIST_MOVE_TOLERANCE = 8;
 const GIST_MIN_MEMBERS = 2;
-
-interface NodeStyle {
-  r: number;
-  opacity: number;
-  stroke: string;
-  strokeWidth: number;
-  emphasis: boolean;
-  fill?: string;
-}
 
 export function ProjectionPanel({
   config,
@@ -296,8 +270,6 @@ export function ProjectionPanel({
     setHoveredGroupId(null);
     cancelGistDwell();
     setRenamingGroup(null);
-    setFilter(null);
-    setColorFilter(null);
   }, [resetKey, cancelGistDwell]);
 
   function setBrush(b: BrushRect | null) {
@@ -308,14 +280,16 @@ export function ProjectionPanel({
   const plotW = Math.max(1, width - PAD.left - PAD.right);
   const plotH = Math.max(1, height - PAD.top - PAD.bottom);
 
-  const bounds: ZoomBounds = {
-    minK: 1,
-    maxK: 8,
-    left: PAD.left,
-    right: PAD.left + plotW,
-    top: PAD.top,
-    bottom: PAD.top + plotH,
-  };
+  const plot: PlotRect = useMemo(
+    () => ({
+      left: PAD.left,
+      right: PAD.left + plotW,
+      top: PAD.top,
+      bottom: PAD.top + plotH,
+    }),
+    [PAD, plotW, plotH],
+  );
+  const bounds: ZoomBounds = useMemo(() => ({ minK: 1, maxK: 8, ...plot }), [plot]);
 
   const boundsRef = useRef<ZoomBounds>(bounds);
   boundsRef.current = bounds;
@@ -333,17 +307,8 @@ export function ProjectionPanel({
   const toNy = (sy: number) => ((sy - transform.y) / transform.k - PAD.top) / plotH;
 
   useEffect(() => {
-    setTransform((t) =>
-      clampTransform(t, {
-        minK: 1,
-        maxK: 8,
-        left: PAD.left,
-        right: PAD.left + plotW,
-        top: PAD.top,
-        bottom: PAD.top + plotH,
-      }),
-    );
-  }, [plotW, plotH, PAD.left, PAD.top]);
+    setTransform((t) => clampTransform(t, bounds));
+  }, [bounds]);
 
   useEffect(() => {
     const svg = svgRef.current;
@@ -382,197 +347,37 @@ export function ProjectionPanel({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    ctx.fillStyle = "rgba(0,0,0,0.015)";
-    ctx.strokeStyle = "rgba(0,0,0,0.06)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.rect(PAD.left + 0.5, PAD.top + 0.5, plotW - 1, plotH - 1);
-    ctx.fill();
-    ctx.stroke();
-
-    const styleFor = (n: ProjectedNode): NodeStyle => {
-      if (filter && facetKeyOf(config.id, n) !== filter.key) {
-        return { r: NODE_R_DIM, opacity: 0.06, stroke: "none", strokeWidth: 0, emphasis: false };
-      }
-      if (colorFilter && colorScale && colorScale.keyOf(n) !== colorFilter) {
-        return { r: NODE_R_DIM, opacity: 0.06, stroke: "none", strokeWidth: 0, emphasis: false };
-      }
-      const isCited = citationHoverComponentId === n.id;
-      const isCompHover = hoveredComponentId !== null && n.id === hoveredComponentId;
-      const isHov = hovered?.id === n.id;
-      const isLit =
-        litNodeIds.has(n.id) ||
-        agentHighlightedIds.has(n.argumentId) ||
-        (hoverLitNodeIds
-          ? hoverLitNodeIds.has(n.id)
-          : hoverArgumentId !== null && n.argumentId === hoverArgumentId);
-      const isDocHover = hoveredDocumentId !== null && n.documentId === hoveredDocumentId;
-
-      if (isCited || isCompHover) {
-        return {
-          r: NODE_R_LIT + 2,
-          opacity: 1,
-          stroke: "rgba(15,23,42,0.85)",
-          strokeWidth: 2,
-          emphasis: true,
-        };
-      }
-
-      if (lensStances) {
-        const stance = lensStances[n.argumentId];
-        if (stance) {
-          const active = isHov || isLit;
-          return {
-            r: active ? NODE_R_LIT + 1 : NODE_R_LIT,
-            opacity: 0.95,
-            stroke: active ? "rgba(0,0,0,0.35)" : "rgba(0,0,0,0.15)",
-            strokeWidth: active ? 1.5 : 1,
-            emphasis: true,
-            fill: LENS_COLORS[stance],
-          };
-        }
-        if (isHov || isLit) {
-          return {
-            r: NODE_R_LIT,
-            opacity: 0.6,
-            stroke: "rgba(0,0,0,0.22)",
-            strokeWidth: 1.5,
-            emphasis: true,
-          };
-        }
-        return { r: NODE_R_DIM, opacity: 0.1, stroke: "none", strokeWidth: 0, emphasis: false };
-      }
-
-      if (isHov || isLit) {
-        return {
-          r: NODE_R_LIT,
-          opacity: 0.95,
-          stroke: "rgba(0,0,0,0.22)",
-          strokeWidth: 1.5,
-          emphasis: true,
-        };
-      }
-      if (isDocHover) {
-        return {
-          r: NODE_R + 0.5,
-          opacity: 0.85,
-          stroke: "rgba(0,0,0,0.1)",
-          strokeWidth: 1,
-          emphasis: true,
-        };
-      }
-      if (hasHighlight) {
-        return { r: NODE_R_DIM, opacity: 0.18, stroke: "none", strokeWidth: 0, emphasis: false };
-      }
-      return { r: NODE_R, opacity: 0.7, stroke: "none", strokeWidth: 0, emphasis: false };
-    };
-
-    const px = (nx: number) => (PAD.left + nx * plotW) * transform.k + transform.x;
-    const py = (ny: number) => (PAD.top + ny * plotH) * transform.k + transform.y;
-
-    const drawNode = (n: ProjectedNode, s: NodeStyle) => {
-      const cx = px(n.x);
-      const cy = py(n.y);
-      const color = s.fill ?? colorScale?.colorOf(n) ?? MARK_INK;
-      ctx.globalAlpha = s.opacity;
-      ctx.fillStyle = color;
-      ctx.lineJoin = "round";
-      traceMark(ctx, TOULMIN_SHAPES[n.componentType], cx, cy, s.r);
-      ctx.fill();
-      if (s.stroke !== "none") {
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = s.strokeWidth;
-        ctx.strokeStyle = s.stroke;
-        ctx.stroke();
-      }
-    };
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(PAD.left, PAD.top, plotW, plotH);
-    ctx.clip();
-
-    const emphasized: { n: ProjectedNode; s: NodeStyle }[] = [];
-    for (const n of nodes) {
-      const s = styleFor(n);
-      if (s.emphasis) emphasized.push({ n, s });
-      else drawNode(n, s);
-    }
-    for (const { n, s } of emphasized) drawNode(n, s);
-
-    if (phantoms.length > 0) {
-      const nodeById = new Map(nodes.map((n) => [n.id, n]));
-      const cardColor =
-        getComputedStyle(canvas).getPropertyValue("--color-card").trim() || "#ffffff";
-
-      for (const phantom of phantoms) {
-        const cx = px(phantom.x);
-        const cy = py(phantom.y);
-        const kind = PHANTOM_KINDS[phantom.kind];
-        const color = MARK_INK;
-        const active = hoveredPhantom?.id === phantom.id || hoveredWorkspaceNodeId === phantom.id;
-
-        if (active && !groundedPhantomIds.has(phantom.id)) {
-          ctx.setLineDash([1, 3]);
-          for (const neighbor of phantom.neighbors) {
-            const target = nodeById.get(neighbor.component_id);
-            if (!target) continue;
-            const tx = px(target.x);
-            const ty = py(target.y);
-            ctx.globalAlpha = 0.12 + 0.38 * Math.max(0, Math.min(1, neighbor.similarity));
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(cx, cy);
-            ctx.lineTo(tx, ty);
-            ctx.stroke();
-            ctx.globalAlpha = 0.55;
-            ctx.beginPath();
-            ctx.arc(tx, ty, NODE_R_LIT + 2, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          ctx.setLineDash([]);
-        }
-
-        const size = active ? 6 : 5;
-        ctx.globalAlpha = active ? 0.9 : 0.55;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 2]);
-        ctx.beginPath();
-        ctx.arc(cx, cy, size * 1.55 + 4.5, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.globalAlpha = 1;
-        ctx.lineJoin = "round";
-        ctx.fillStyle = cardColor;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
-        traceMark(ctx, TOULMIN_SHAPES[kind], cx, cy, size);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.font = "600 9px ui-sans-serif, system-ui, sans-serif";
-        ctx.textBaseline = "middle";
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = cardColor;
-        const labelX = cx + size * 1.6 + 6;
-        const labelY = cy - size * 1.6 - 2;
-        ctx.strokeText(phantom.label, labelX, labelY);
-        ctx.fillStyle = color;
-        ctx.fillText(phantom.label, labelX, labelY);
-      }
-    }
-
-    ctx.globalAlpha = 1;
-    ctx.restore();
+    drawPanel(ctx, {
+      space: config.id,
+      nodes,
+      phantoms,
+      plot,
+      toSx: (nx) => (PAD.left + nx * plotW) * transform.k + transform.x,
+      toSy: (ny) => (PAD.top + ny * plotH) * transform.k + transform.y,
+      colorScale,
+      filter,
+      colorFilter,
+      lensStances,
+      litNodeIds,
+      agentHighlightedIds,
+      citationHoverComponentId,
+      hoverArgumentId,
+      hoverLitNodeIds,
+      hoveredDocumentId,
+      hoveredComponentId,
+      hoveredNodeId: hovered?.id ?? null,
+      hoveredPhantomId: hoveredPhantom?.id ?? null,
+      hoveredWorkspaceNodeId,
+      groundedPhantomIds,
+      hasHighlight,
+    });
   }, [
     nodes,
     width,
     height,
     plotW,
     plotH,
+    plot,
     PAD.left,
     PAD.top,
     transform,
@@ -786,6 +591,7 @@ export function ProjectionPanel({
         } else {
           const nearest = findNearest(pt);
           if (nearest) onNodeClick(nearest);
+          else onBrushEnd([]);
         }
       }
     } else if (gesture === "moving" && current) {
@@ -826,11 +632,11 @@ export function ProjectionPanel({
       panOriginRef.current = null;
       wasDragRef.current = false;
     } else if (gesture === "drawing") {
+      const drawn = wasDragRef.current ? brushRef.current : null;
       gestureRef.current = "idle";
       drawOriginRef.current = null;
       wasDragRef.current = false;
-      setBrush(null);
-      onBrushEnd([]);
+      if (drawn) onBrushEnd(nodesInBrush(drawn));
     } else if (gesture === "moving") {
       gestureRef.current = "idle";
       moveOriginRef.current = null;
@@ -852,12 +658,6 @@ export function ProjectionPanel({
   const clipId = useId();
 
   const labelLayout = useMemo(() => {
-    const plot: PlotRect = {
-      left: PAD.left,
-      right: PAD.left + plotW,
-      top: PAD.top,
-      bottom: PAD.top + plotH,
-    };
     const sx = (nx: number) => (PAD.left + nx * plotW) * transform.k + transform.x;
     const sy = (ny: number) => (PAD.top + ny * plotH) * transform.k + transform.y;
     const priorityNodeIds = new Set<string>();
@@ -881,6 +681,7 @@ export function ProjectionPanel({
     nodes,
     litNodeIds,
     lensStances,
+    plot,
     plotW,
     plotH,
     PAD.left,
@@ -889,38 +690,12 @@ export function ProjectionPanel({
     nodeLabels,
   ]);
 
-  const hulls = groups.flatMap((group) => {
-    const points = group.members.map((n) => ({ x: toSx(n.x), y: toSy(n.y) }));
-    const anchor = hullTop(points);
-    const region = hullRegion(points, HULL_PAD);
-    if (!anchor || !region) return [];
-    const labelWidth =
-      group.label.length * HULL_LABEL_FONT * HULL_LABEL_CHAR_WIDTH + HULL_LABEL_COUNT_WIDTH;
-    const labelY = Math.max(PAD.top + HULL_LABEL_HIT_HEIGHT / 2 + 1, anchor.y - HULL_PAD - 7);
-    const labelX = Math.min(
-      PAD.left + plotW - HULL_LABEL_DISSOLVE_GAP,
-      Math.max(PAD.left + labelWidth, anchor.x),
-    );
-    return [
-      {
-        id: group.id,
-        label: group.label,
-        count: group.members.length,
-        region,
-        area: regionArea(region),
-        path: regionPath(region),
-        anchor,
-        labelWidth,
-        labelX,
-        labelY,
-      },
-    ];
-  });
+  const hulls = layoutHulls(groups, toSx, toSy, plot);
 
   const hullsRef = useRef(hulls);
   hullsRef.current = hulls;
 
-  function hullAt(pt: { x: number; y: number }): (typeof hulls)[number] | null {
+  function hullAt(pt: { x: number; y: number }): PanelHull | null {
     const hits = hullsRef.current.filter((h) => regionContains(h.region, pt));
     if (hits.length === 0) return null;
     return hits.reduce((best, h) => (h.area < best.area ? h : best));
@@ -946,7 +721,7 @@ export function ProjectionPanel({
     return { key: `brush:${ids}`, label: "Selection", members };
   }
 
-  function hullLabelAt(pt: { x: number; y: number }): (typeof hulls)[number] | null {
+  function hullLabelAt(pt: { x: number; y: number }): PanelHull | null {
     return (
       hullsRef.current.find(
         (h) =>
@@ -957,20 +732,24 @@ export function ProjectionPanel({
     );
   }
 
+  const startRename = useCallback((hull: PanelHull) => {
+    setRenamingGroup({ id: hull.id, label: hull.label, sx: hull.labelX, sy: hull.labelY });
+  }, []);
+
+  const withGroup = (act: (group: PanelGroupView) => void) => (id: string) => {
+    const group = groups.find((g) => g.id === id);
+    if (group) act(group);
+  };
+
   const renameHull = renameRequestId ? hulls.find((h) => h.id === renameRequestId) : undefined;
   const renameHandledRef = useRef(onRenameRequestHandled);
   renameHandledRef.current = onRenameRequestHandled;
 
   useEffect(() => {
     if (!renameHull) return;
-    setRenamingGroup({
-      id: renameHull.id,
-      label: renameHull.label,
-      sx: renameHull.labelX,
-      sy: renameHull.labelY,
-    });
+    startRename(renameHull);
     renameHandledRef.current();
-  }, [renameHull]);
+  }, [renameHull, startRename]);
 
   const interactionDim = brush ? 0.2 : hasHighlight || lensStances ? 0.45 : 0.95;
   const groupOpacity = labelLayout.groupOpacity * interactionDim;
@@ -1073,184 +852,33 @@ export function ProjectionPanel({
             </clipPath>
           </defs>
           <g clipPath={`url(#${clipId})`}>
-            {xScale && xScale.attr.kind !== "semantic" && (
-              <g style={{ pointerEvents: "none" }}>
-                {xScale.ticks.map((t, i) => {
-                  const sx = toSx(t.pos);
-                  if (sx < PAD.left - 2 || sx > PAD.left + plotW + 2) return null;
-                  return (
-                    <g key={`xt-${i}`}>
-                      <line
-                        x1={sx}
-                        y1={PAD.top}
-                        x2={sx}
-                        y2={PAD.top + plotH}
-                        stroke="rgba(0,0,0,0.05)"
-                        strokeWidth={1}
-                      />
-                      {xScale.ticks.length <= 10 && (
-                        <text
-                          x={sx}
-                          y={config.labelPosition === "bottom" ? PAD.top + 4 : PAD.top + plotH - 3}
-                          textAnchor="middle"
-                          dominantBaseline={config.labelPosition === "bottom" ? "hanging" : "auto"}
-                          fontSize={8}
-                          paintOrder="stroke"
-                          stroke="var(--color-card)"
-                          strokeWidth={2.5}
-                          strokeLinejoin="round"
-                          fill="var(--color-muted-foreground)"
-                        >
-                          {t.label}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </g>
-            )}
-            {yScale && yScale.attr.kind !== "semantic" && (
-              <g style={{ pointerEvents: "none" }}>
-                {yScale.ticks.map((t, i) => {
-                  const sy = toSy(t.pos);
-                  if (sy < PAD.top - 2 || sy > PAD.top + plotH + 2) return null;
-                  return (
-                    <g key={`yt-${i}`}>
-                      <line
-                        x1={PAD.left}
-                        y1={sy}
-                        x2={PAD.left + plotW}
-                        y2={sy}
-                        stroke="rgba(0,0,0,0.05)"
-                        strokeWidth={1}
-                      />
-                      {yScale.ticks.length <= 12 && (
-                        <text
-                          x={PAD.left + 9}
-                          y={sy}
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                          transform={`rotate(-90 ${PAD.left + 9} ${sy})`}
-                          fontSize={8}
-                          paintOrder="stroke"
-                          stroke="var(--color-card)"
-                          strokeWidth={2.5}
-                          strokeLinejoin="round"
-                          fill="var(--color-muted-foreground)"
-                        >
-                          {t.label}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-              </g>
-            )}
-            {hulls.map((hull) => {
-              const active = hoveredGroupId === hull.id;
-              return (
-                <g
-                  key={hull.id}
-                  style={{ transition: "opacity 0.2s ease" }}
-                  opacity={brush ? 0.3 : 1}
-                >
-                  <path
-                    d={hull.path}
-                    fill={`color-mix(in oklch, ${GROUP_HUE} ${active ? 12 : 6}%, transparent)`}
-                    stroke={`color-mix(in oklch, ${GROUP_HUE} ${active ? 70 : 40}%, transparent)`}
-                    strokeWidth={active ? 1.5 : 1}
-                    strokeDasharray="5 3"
-                    style={{ pointerEvents: "none" }}
-                  />
-                  <g
-                    style={{ cursor: "pointer" }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onMouseUp={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const group = groups.find((g) => g.id === hull.id);
-                      if (group) onGroupSelect(group);
-                    }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      setRenamingGroup({
-                        id: hull.id,
-                        label: hull.label,
-                        sx: hull.labelX,
-                        sy: hull.labelY,
-                      });
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      const group = groups.find((g) => g.id === hull.id);
-                      if (group) onGroupContextMenu(group, e.clientX, e.clientY);
-                    }}
-                  >
-                    <title>{`${hull.label} — ${hull.count} node${hull.count === 1 ? "" : "s"} · click to select, double-click to rename, right-click for more`}</title>
-                    <rect
-                      x={hull.labelX - hull.labelWidth}
-                      y={hull.labelY - HULL_LABEL_HIT_HEIGHT / 2}
-                      width={hull.labelWidth + 4}
-                      height={HULL_LABEL_HIT_HEIGHT}
-                      fill="transparent"
-                    />
-                    <text
-                      x={hull.labelX}
-                      y={hull.labelY}
-                      textAnchor="end"
-                      dominantBaseline="central"
-                      fontSize={HULL_LABEL_FONT}
-                      fontWeight={600}
-                      paintOrder="stroke"
-                      stroke="var(--color-card)"
-                      strokeWidth={3.5}
-                      strokeLinejoin="round"
-                      fill={GROUP_HUE}
-                    >
-                      {hull.label}
-                      <tspan dx={4} fontSize={8.5} fontWeight={400} fillOpacity={0.6}>
-                        {hull.count}
-                      </tspan>
-                    </text>
-                  </g>
-                  <g
-                    style={{ cursor: "pointer" }}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onMouseUp={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onGroupRemove(hull.id);
-                    }}
-                  >
-                    <title>{`Dissolve the "${hull.label}" theme`}</title>
-                    <circle
-                      cx={hull.labelX + 9}
-                      cy={hull.labelY}
-                      r={5.5}
-                      fill="var(--color-card)"
-                      stroke={`color-mix(in oklch, ${GROUP_HUE} ${active ? 70 : 35}%, transparent)`}
-                      strokeWidth={1}
-                    />
-                    <path
-                      d={`M ${hull.labelX + 6.6} ${hull.labelY - 2.4} l 4.8 4.8 M ${hull.labelX + 11.4} ${hull.labelY - 2.4} l -4.8 4.8`}
-                      stroke={GROUP_HUE}
-                      strokeWidth={1.3}
-                      strokeLinecap="round"
-                      opacity={active ? 1 : 0.6}
-                    />
-                  </g>
-                </g>
-              );
-            })}
+            <AxisTicks
+              xScale={xScale}
+              yScale={yScale}
+              toSx={toSx}
+              toSy={toSy}
+              plot={plot}
+              labelPosition={config.labelPosition}
+            />
+            <HullLayer
+              hulls={hulls}
+              hoveredId={hoveredGroupId}
+              dimmed={brush !== null}
+              onSelect={withGroup(onGroupSelect)}
+              onRemove={onGroupRemove}
+              onRename={startRename}
+              onContextMenu={(id, x, y) =>
+                withGroup((group) => onGroupContextMenu(group, x, y))(id)
+              }
+            />
             {brush && (
               <rect
                 x={toSx(brush.nx0)}
                 y={toSy(brush.ny0)}
                 width={toSx(brush.nx1) - toSx(brush.nx0)}
                 height={toSy(brush.ny1) - toSy(brush.ny0)}
-                fill="rgba(59,130,246,0.06)"
-                stroke="rgba(59,130,246,0.5)"
+                fill="color-mix(in oklch, var(--color-primary) 6%, transparent)"
+                stroke="color-mix(in oklch, var(--color-primary) 50%, transparent)"
                 strokeWidth={1}
                 strokeDasharray="3 2"
               />
@@ -1310,65 +938,7 @@ export function ProjectionPanel({
         </svg>
       )}
 
-      {crossHoverMarker &&
-        createPortal(
-          <div
-            className="pointer-events-none"
-            style={{
-              position: "fixed",
-              left: crossHoverMarker.x,
-              top: crossHoverMarker.y,
-              zIndex: 9999,
-            }}
-          >
-            <span className="absolute -translate-x-1/2 -translate-y-1/2">
-              <span
-                className="block h-9 w-9 animate-ping rounded-full"
-                style={{
-                  background: "var(--color-primary)",
-                  opacity: 0.28,
-                  animationDuration: "1.1s",
-                }}
-              />
-            </span>
-            <svg
-              width={26}
-              height={26}
-              viewBox="0 0 26 26"
-              className="absolute -translate-x-1/2 -translate-y-1/2"
-              aria-hidden
-            >
-              <path
-                d={markPath(TOULMIN_SHAPES[crossHoverMarker.componentType], 13, 13, markRadius(24))}
-                fill="none"
-                stroke="var(--color-card)"
-                strokeWidth={5}
-                strokeLinejoin="round"
-              />
-              <path
-                d={markPath(TOULMIN_SHAPES[crossHoverMarker.componentType], 13, 13, markRadius(24))}
-                fill="none"
-                stroke="var(--color-primary)"
-                strokeWidth={2.25}
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span
-              className="absolute max-w-[190px] truncate rounded-md border bg-card px-1.5 py-0.5 text-[9px] font-semibold shadow-sm"
-              style={{
-                color: "var(--color-foreground)",
-                borderColor: "color-mix(in oklch, var(--color-primary) 45%, transparent)",
-                left: crossHoverMarker.flipX ? undefined : 14,
-                right: crossHoverMarker.flipX ? 14 : undefined,
-                top: crossHoverMarker.flipY ? undefined : 12,
-                bottom: crossHoverMarker.flipY ? 12 : undefined,
-              }}
-            >
-              {crossHoverMarker.label}
-            </span>
-          </div>,
-          document.body,
-        )}
+      {crossHoverMarker && <CrossHoverMarker {...crossHoverMarker} />}
 
       {lostInSpace && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -1379,62 +949,12 @@ export function ProjectionPanel({
       )}
 
       {colorScale && colorScale.legend.length > 0 && (
-        <div
-          className={`absolute right-2 z-20 flex max-w-[48%] flex-col gap-0.5 rounded-md border bg-card/90 px-1.5 py-1 shadow-sm backdrop-blur ${
-            config.labelPosition === "bottom" ? "bottom-9" : "top-9"
-          }`}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {colorScale.continuous ? (
-            <div className="flex items-center gap-1">
-              <span className="text-[8px] tabular-nums text-muted-foreground">
-                {colorScale.legend[0].label}
-              </span>
-              <span
-                className="h-1.5 w-14 rounded-full"
-                style={{
-                  background: `linear-gradient(to right, ${colorScale.legend[0].color}, ${colorScale.legend[colorScale.legend.length - 1].color})`,
-                }}
-              />
-              <span className="text-[8px] tabular-nums text-muted-foreground">
-                {colorScale.legend[colorScale.legend.length - 1].label}
-              </span>
-            </div>
-          ) : (
-            <>
-              {colorScale.legend.slice(0, 7).map((entry) => {
-                const active = colorFilter === entry.key;
-                const dim = colorFilter !== null && !active;
-                return (
-                  <button
-                    key={entry.key}
-                    onClick={() => setColorFilter(active ? null : entry.key)}
-                    title={`Filter to ${entry.label}`}
-                    className={`flex items-center gap-1 rounded px-0.5 text-left text-[9px] transition-opacity hover:bg-accent ${
-                      dim ? "opacity-40" : ""
-                    }`}
-                  >
-                    <span
-                      className="h-2 w-2 shrink-0 rounded-full"
-                      style={{
-                        backgroundColor: entry.color,
-                        outline: active ? `1.5px solid ${entry.color}` : "none",
-                        outlineOffset: 1,
-                      }}
-                    />
-                    <span className="truncate text-foreground/80">{entry.label}</span>
-                  </button>
-                );
-              })}
-              {colorScale.legend.length > 7 && (
-                <span className="px-0.5 text-[8px] text-muted-foreground">
-                  +{colorScale.legend.length - 7} more
-                </span>
-              )}
-            </>
-          )}
-        </div>
+        <ColorLegend
+          scale={colorScale}
+          filter={colorFilter}
+          onFilterChange={setColorFilter}
+          labelPosition={config.labelPosition}
+        />
       )}
 
       {transform.k > 1.01 && (

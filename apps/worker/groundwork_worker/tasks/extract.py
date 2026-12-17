@@ -3,7 +3,6 @@ import hashlib
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import date
 
 from groundwork_shared.blocks import TableData
 from groundwork_shared.entities import CorpusContext
@@ -30,12 +29,13 @@ from groundwork_shared.models import (
     WarrantModel,
 )
 from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from groundwork_worker._db import get_session
 from groundwork_worker.app import celery_app
 from groundwork_worker.config import PipelineConfig
 from groundwork_worker.corpus import load_corpus_context
+from groundwork_worker.dates import year_end, year_start
 from groundwork_worker.llm import (
     LlmBackend,
     extraction_config,
@@ -277,14 +277,6 @@ def _apply_semantic_corrections(argument: ArgumentOutput) -> ArgumentOutput:
     return argument
 
 
-def _year_to_date_start(year: int | None) -> date | None:
-    return date(year, 1, 1) if year is not None else None
-
-
-def _year_to_date_end(year: int | None) -> date | None:
-    return date(year, 12, 31) if year is not None else None
-
-
 def _backing_source(backing: BackingOutput, document_year: int | None) -> RelationSource:
     if backing.source_ref and backing.source_ref.strip():
         return RelationSource.EXTERNAL
@@ -328,9 +320,9 @@ async def extract_document(
 
     by_ordinal = {block.ordinal: block for block in blocks}
     captions = {
-        segment.ordinal: _table_of(segment, by_ordinal).caption
+        segment.ordinal: table.caption
         for segment in segments
-        if segment.kind is not SegmentKind.PROSE and _table_of(segment, by_ordinal)
+        if segment.kind is not SegmentKind.PROSE and (table := _table_of(segment, by_ordinal))
     }
     links = resolve_references(segments, captions)
 
@@ -589,6 +581,20 @@ def _surrounding_prose(block: _Block, by_ordinal: dict[int, _Block]) -> list[str
     return neighbours
 
 
+async def _stored_arguments(segment_id: uuid.UUID) -> dict[str, _Stored]:
+    async with get_session() as session:
+        rows = await session.execute(
+            select(ArgumentModel.claim_key, ArgumentModel.id, ClaimModel.text)
+            .join(ClaimModel, ClaimModel.argument_id == ArgumentModel.id)
+            .where(ArgumentModel.segment_id == segment_id)
+            .order_by(ArgumentModel.id)
+        )
+        return {
+            key: _Stored(argument_id=argument_id, claim_text=text)
+            for key, argument_id, text in rows.all()
+        }
+
+
 async def _store_extraction(
     corpus_id: str,
     document_id: str,
@@ -599,26 +605,17 @@ async def _store_extraction(
     metrics: RunMetrics,
 ) -> list[_Stored]:
     output = extraction.output
-    if output is None or not output.arguments:
-        return []
-
     segment = extraction.segment
+    stored = await _stored_arguments(segment.id)
+    if output is None or not output.arguments:
+        return list(stored.values())
+
     scope: TemporalScopeOutput | None = output.temporal_scope
-    is_table = segment.kind is not SegmentKind.PROSE
     table_block = next(
         (block for block in blocks if block.ordinal in segment.block_ids and block.table), None
     )
-    stored: list[_Stored] = []
 
-    def anchor(quote: str | None, force_table: bool = False) -> _Anchor:
-        if force_table and table_block:
-            metrics.count("quotes.tabular", 1)
-            return _Anchor(
-                quote=quote,
-                start=segment.char_start,
-                end=segment.char_end,
-                block_id=table_block.id,
-            )
+    def anchor(quote: str | None) -> _Anchor:
         found, missed = _anchor_quote(segment, blocks, quote)
         if missed:
             metrics.count("quotes.unlocatable", 1)
@@ -630,16 +627,10 @@ async def _store_extraction(
         return found
 
     async with get_session() as session:
-        existing = await session.execute(
-            select(ArgumentModel.claim_key).where(ArgumentModel.segment_id == segment.id)
-        )
-        seen = set(existing.scalars().all())
-
         for index, argument in enumerate(output.arguments):
             key = _claim_key(argument.claim.text)
-            if key in seen:
+            if key in stored:
                 continue
-            seen.add(key)
 
             record = ArgumentModel(
                 document_id=uuid.UUID(document_id),
@@ -650,7 +641,7 @@ async def _store_extraction(
             session.add(record)
             await session.flush()
 
-            claim_anchor = anchor(argument.claim.quote, is_table)
+            claim_anchor = anchor(argument.claim.quote)
             claim = ClaimModel(
                 argument_id=record.id,
                 text=argument.claim.text,
@@ -659,9 +650,9 @@ async def _store_extraction(
                 quote_start=claim_anchor.start,
                 quote_end=claim_anchor.end,
                 block_id=claim_anchor.block_id,
-                valid_from=_year_to_date_start(scope.claim_valid_from_year if scope else None)
-                or _year_to_date_start(document_year),
-                valid_until=_year_to_date_end(scope.claim_valid_until_year if scope else None),
+                valid_from=year_start(scope.claim_valid_from_year if scope else None)
+                or year_start(document_year),
+                valid_until=year_end(scope.claim_valid_until_year if scope else None),
             )
             session.add(claim)
 
@@ -681,7 +672,7 @@ async def _store_extraction(
 
             for grounds in argument.grounds:
                 tabular = grounds.grounds_type == GroundsType.TABULAR
-                grounds_anchor = anchor(grounds.quote, tabular)
+                grounds_anchor = anchor(grounds.quote)
                 session.add(
                     GroundsModel(
                         argument_id=record.id,
@@ -694,8 +685,7 @@ async def _store_extraction(
                         table_data=table_block.table.model_dump()
                         if tabular and table_block and table_block.table
                         else None,
-                        valid_from=_year_to_date_start(grounds.source_year)
-                        or _year_to_date_start(document_year),
+                        valid_from=year_start(grounds.source_year) or year_start(document_year),
                     )
                 )
                 metrics.count(f"grounds.{grounds.grounds_type}", 1)
@@ -728,11 +718,9 @@ async def _store_extraction(
                     quote_start=warrant_anchor.start,
                     quote_end=warrant_anchor.end,
                     block_id=warrant_anchor.block_id,
-                    valid_from=_year_to_date_start(scope.warrant_valid_from_year if scope else None)
-                    or _year_to_date_start(document_year),
-                    valid_until=_year_to_date_end(
-                        scope.warrant_valid_until_year if scope else None
-                    ),
+                    valid_from=year_start(scope.warrant_valid_from_year if scope else None)
+                    or year_start(document_year),
+                    valid_until=year_end(scope.warrant_valid_until_year if scope else None),
                     temporal_scope_text=scope.temporal_scope_text if scope else None,
                 )
                 session.add(warrant)
@@ -753,8 +741,7 @@ async def _store_extraction(
                         quote_start=backing_anchor.start,
                         quote_end=backing_anchor.end,
                         block_id=backing_anchor.block_id,
-                        valid_from=_year_to_date_start(backing.source_year)
-                        or _year_to_date_start(document_year),
+                        valid_from=year_start(backing.source_year) or year_start(document_year),
                     )
                 )
 
@@ -773,7 +760,7 @@ async def _store_extraction(
                             if rebuttal.addressed_in_text
                             else RebuttalAddressed.NO
                         ),
-                        introduced_at=_year_to_date_start(document_year),
+                        introduced_at=year_start(document_year),
                         target_claim_id=target_claim_id,
                         target_warrant_id=target_warrant_id,
                         quote=rebuttal_anchor.quote,
@@ -783,17 +770,17 @@ async def _store_extraction(
                     )
                 )
 
-            stored.append(_Stored(argument_id=record.id, claim_text=argument.claim.text))
+            stored[key] = _Stored(argument_id=record.id, claim_text=argument.claim.text)
 
         if stored:
             await session.execute(
-                SegmentModel.__table__.update()
+                update(SegmentModel)
                 .where(SegmentModel.id == segment.id)
                 .values(passage_kind=str(output.passage_kind))
             )
         await session.commit()
 
-    return stored
+    return list(stored.values())
 
 
 def _word_overlap(a: str, b: str) -> float:

@@ -55,7 +55,7 @@ Everything is driven by `deployment/.env`.
   `host.docker.internal`, which is mapped to the host gateway for Linux hosts too. For OpenAI, set
   `OPENAI_BASE_URL=` (empty), a real key, and `QDRANT_EMBEDDING_DIM=1536` for
   `text-embedding-3-*`.
-- `AGENT_MODEL` / `AGENT_WORKER_MODEL` — default to `OPENAI_MODEL`, so switching provider does not
+- `AGENT_MODEL` — defaults to `OPENAI_MODEL`, so switching provider does not
   silently leave the agent on Llama.
 - `OPENAI_OVERRIDE_BASE_URL` / `OPENAI_OVERRIDE_MODEL` / `LLM_SESSION_TTL_SECONDS` /
   `WORKER_INTERNAL_SECRET` — runtime provider selection (below).

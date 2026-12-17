@@ -73,10 +73,10 @@ export function AuthoredText({
     return (
       <p
         onDoubleClick={() => onEditingChange(true)}
-        className={`mx-3 mb-2 cursor-text leading-snug text-foreground/90 ${readClassName}`}
+        className={`mx-3 mb-2 cursor-text leading-snug text-foreground/90 ${readClassName}${text ? "" : " text-muted-foreground"}`}
         title="Double-click to edit"
       >
-        {text}
+        {text || placeholder}
       </p>
     );
   }

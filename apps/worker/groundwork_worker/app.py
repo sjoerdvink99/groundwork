@@ -43,7 +43,8 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_soft_time_limit=3600,
     task_time_limit=3900,
-    result_expires=3600,
+    result_expires=86400,
+    broker_transport_options={"visibility_timeout": 7200},
     task_routes={
         "groundwork_worker.tasks.orchestrate.*": {"queue": "default"},
         "groundwork_worker.tasks.parse.*": {"queue": "default"},

@@ -98,7 +98,7 @@ make setup          # Install all dependencies
 make db-migrate     # Run Alembic migrations
 make dev            # Start all services in parallel
 make lint           # Lint Python + TypeScript (includes grammar-freshness check)
-make typecheck      # pyright (apps/api) + tsc (apps/web)
+make typecheck      # pyright (api, worker, shared) + tsc (apps/web)
 make test           # Run all tests
 make grammar        # Regenerate apps/web/src/lib/grammar.gen.ts from grammar.py
 make pipeline ARGS="<dir> --name '<corpus>' --use-case science --focus '<what matters>'"
@@ -140,7 +140,7 @@ deployment. Details in `deployment/README.md`.
   pills, headlines, the exported brief); a claim whose evidence is all opposing reads "Refuted".
   Rankings compare the tally margin (`support − attack`); ties are reported as ties.
 - **Terminology: the UI says "claim", never "hypothesis".** The word survives only where it is a
-  backend contract (`/hypothesis/reweigh`, `agents/hypothesis.py`, `payload.hypothesis[es]`, the
+  backend contract (`agents/hypothesis.py`, `payload.hypothesis[es]`, the
   stance prompt's `HYPOTHESIS:` label).
 
 ## Architecture
@@ -220,7 +220,7 @@ on it**, and new features must be expressible as one of its operations or be cut
   DISSOLVE, OVERRIDE, SET_ASIDE, ASSESS, PROMOTE, RECORD), and the single pure reducer
   `applyOperation` (guards actor + admissibility + cardinality, e.g. GROUP requires ≥2 members;
   ill-typed edits are rejected, not repaired). `workspace-store.ts` actions are thin record
-  constructors that dispatch through it and append to the persisted, capped `Workspace.log`.
+  constructors that dispatch through it and append to the persisted, uncapped `Workspace.log` (a truncated log cannot replay).
   Folding the log replays the state (tested). Position moves and streaming updates are
   presentation, not operations, and stay unlogged; card stance edits are diffed into
   OVERRIDE/SET_ASIDE records by `curateResult`.
@@ -241,13 +241,13 @@ deterministic backend over the exact selection, then streams an LLM narration (S
 `weakness`, `rebuttal`, `complete`, `claim`) act on a corpus/workspace selection, plus three
 authored-input ops (`evidence`, `weigh`, `impact`) handled by `agents/hypothesis.py`, which
 classifies each retrieved component's stance and **tallies** supporting vs. opposing evidence per
-claim (pure recompute via `POST /corpora/{id}/hypothesis/reweigh`). `stability`/`weakness` are
+claim (the tally is then a pure function of the stances, computed client-side by `tallyOf`). `stability`/`weakness` are
 **structural** checks (missing warrant/backing, unaddressed rebuttal, single-ground fragility), not
 numeric. Generated candidates never auto-enter the canvas — promotion is always an explicit click.
 
 One further op, **`inquire`** (`run_inquiry` in `operations.py`), answers a free-text question
 grounded in the corpus: the command bar's interpreter classifies an utterance as an **`ask`** and
-enqueues it, the backend pools the analyst's selection ∪ a semantic search over the question, and
+enqueues it, the backend pools the analyst's selection, or a semantic search when nothing is selected, and
 the analyst persona streams a cited answer (numbered plans allowed) into a `ResultNode`. It is a
 deliberately **out-of-grammar convenience** — a Query-shaped read that **writes no structure** (no
 `OperationRecord`, no promotion), so the typed graph grammar and P1–P5 are untouched; correctness
@@ -315,8 +315,8 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
 - **Balance view** (`features/workspace/balance/`) is a workspace presentation mode: claim pills
   become "centers" with a support/oppose basin whose field size reflects the evidence tally;
   dragging an evidence pill into a zone assigns its stance to that claim (single-assignment —
-  support one claim, set aside for the rest) via the **existing** curation → `reweigh` →
-  OVERRIDE/SET_ASIDE path, so a drop is logged and re-tallied identically to drawing an authored
+  support one claim, set aside for the rest) via the **existing** `curateResult` → OVERRIDE/SET_ASIDE
+  path, so a drop is logged and re-tallied identically to drawing an authored
   link. Discrete stance only — no numeric field is displayed.
 - **Comparison** (`compare` op) profiles N selected arguments side by side (roles present out of
   four, structural robustness, shared reasoning via warrant alignment) in `CompareCard`; N-claim
@@ -326,10 +326,33 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
   `EvidencePiece` carries `component_id` + `component_type` + `text` + `stance` + `confidence` (the
   order-only sort key), the ACH matrix has one row per component, and promotion materializes each as
   its true Toulmin kind. Frontend keying goes through `pieceKey()`
-  (`features/workspace/piece-key.ts`), which falls back to `argument_id` so workspaces saved before
+  (`lib/evidence.ts`), which falls back to `argument_id` so workspaces saved before
   the migration keep working.
-- **Support is a count, computed nowhere but the tally.** `reweigh` returns only
-  `support_count`/`attack_count` per claim; there is no strength field, no `contribution`, no
+- **The evidence pool is diversified across documents, never a flat top-k.** A single
+  nearest-neighbour query over the claim text lets the majority voice of a corpus fill the pool: on
+  the Immunology corpus (five lab papers, one clinical trial) the old flat top-12 returned 10/1 with
+  the trial's outcome evidence absent entirely, because an abstract claim ("improves patient
+  outcomes") sits far from numeric grounds ("27.7% versus 36.0%"). `_retrieve_evidence`
+  (`agents/hypothesis.py`) now searches to `_SEARCH_DEPTH`, round-robins candidates across source
+  documents (`_interleave_by_document`), and in `_apply_quota` **admits each document's first piece
+  unconditionally** before capping the rest at `_PER_DOCUMENT_LIMIT` under the type quota. The
+  unconditional first slot is the load-bearing part: with more source documents than
+  `_TYPE_QUOTA["claim"]`, interleaving alone still lets the majority fill the quota before a
+  dissenting source is reached. Guard: `test_retrieve_evidence_reaches_a_document_the_ranking_buries`.
+- **Retrieval must be reproducible, so every ranking needs a tiebreaker.** `rank_components`
+  ordered only by `ts_rank` and `_fuse` sorted only by RRF score. Both tie constantly on corpora
+  with near-duplicate phrasing (the legal corpus has dozens of variants of "failed to submit
+  Kelley's fingerprints"), and Postgres is free to return tied rows in any order, so the same claim
+  returned a different evidence pool run to run and a documented result could not be reproduced.
+  Both now break ties on `component_id`. Guard: `tests/test_search_ranking.py`. Immunology hid this
+  because it has few ties; a stable result on one corpus is not evidence of determinism.
+- **The reducer is the only writer of stance.** Every stance change (card click, drawn link, removed
+  pill, balance drop) is an OVERRIDE or SET_ASIDE record applied by `applyOperation`; nothing
+  patches a payload directly, so replaying the log reproduces the live workspace exactly
+  (`workspace-store.test.ts`). `updateResult` carries the agent's stream only and mirrors it into
+  the RECORD entry.
+- **Support is a count, computed nowhere but `tallyOf`** (`lib/evidence.ts`). Payloads carry no
+  stored counts; there is no strength field, no `contribution`, no
   `decisive_component_id`. Ranking is by `support − attack`; the pill, cards, matrix, and exported
   brief all render `+n / −m` or a categorical tier (Supported / Contested / Refuted / No bearing
   evidence).
@@ -360,6 +383,16 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
   the typed graph grammar at six Toulmin kinds plus `theme`, so `ADMISSIBLE`, `check_well_formed`,
   P1–P5 and `grammar.gen.ts` are all untouched. Adding a node kind to carry tables would be a
   formalism change masquerading as a pipeline fix.
+- **A failed model call is an error, never an empty finding.** `classify_stances` raises when the
+  provider fails or the reply cannot be parsed; returning neutral stances told the analyst "No
+  bearing evidence" when nothing had been judged.
+- **Commit before dispatch, delete rows before objects.** Routes use `DbSession`
+  (`scope="function"`), so the transaction commits before the response is sent, and the pipeline
+  route commits its run before `send_task`. Deletes go through SQL `DELETE` so Postgres cascades
+  apply; vectors and the stored file are removed only after the row is gone.
+- **In `relate`, B acts on A.** The prompt defines the relation as claim B supporting, attacking or
+  refining claim A, so pairs are ordered oldest first and B is stored as the source. Storing A
+  reversed every temporal defeat.
 - **Concurrency never writes inside the gather.** `gather_bounded` returns results; the caller
   applies them to ORM objects and commits once. Writing to a shared `AsyncSession` from concurrent
   tasks corrupts it.
@@ -390,7 +423,7 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
 - Hypothesis ops must **not** auto-select their retrieval pool in the substrate — the stance lens
   is the only global substrate effect (selection drew the full cross-space edge fan and drowned
   the panels).
-- Streaming store writes are throttled (`STREAM_FLUSH_MS` in `WorkspaceCanvas`); per-chunk writes
+- Streaming store writes are throttled (`STREAM_FLUSH_MS` in `useOperationRunner`); per-chunk writes
   froze the canvas during generation.
 - **The LLM session lives in API process memory, so `uvicorn --reload` drops it on every file
   save** — as does the idle TTL and any restart. `useLlmSession`/`useExtractionEstimate` therefore

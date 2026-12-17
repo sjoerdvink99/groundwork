@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { CitationHandle, OperationResultPayload } from "@/lib/types";
 import { argumentTags } from "./citations";
+import type { SetStance } from "./stance";
 import { StabilityCard } from "./StabilityCard";
 import { GapCard } from "./GapCard";
 import { TraceCard } from "./TraceCard";
@@ -19,12 +20,12 @@ export function OperationResultCard({
   payload,
   corpusId,
   citationMap,
-  onPayloadChange,
+  onSetStance,
 }: {
   payload: OperationResultPayload;
   corpusId: string;
   citationMap?: Record<string, CitationHandle>;
-  onPayloadChange?: (payload: OperationResultPayload) => void;
+  onSetStance: SetStance;
 }) {
   const argTags = useMemo(() => argumentTags(citationMap), [citationMap]);
 
@@ -47,9 +48,9 @@ export function OperationResultCard({
       <GenerateCard candidates={payload.candidates} corpusId={corpusId} citationMap={citationMap} />
     );
   if (payload.type === "evidence")
-    return <EvidenceCard payload={payload} corpusId={corpusId} onPayloadChange={onPayloadChange} />;
+    return <EvidenceCard payload={payload} corpusId={corpusId} onSetStance={onSetStance} />;
   if (payload.type === "weigh")
-    return <WeighCard payload={payload} corpusId={corpusId} onPayloadChange={onPayloadChange} />;
+    return <WeighCard payload={payload} corpusId={corpusId} onSetStance={onSetStance} />;
   if (payload.type === "impact") return <ImpactCard payload={payload} corpusId={corpusId} />;
   if (payload.type === "inquire")
     return <InquireCard payload={payload} citationMap={citationMap} />;

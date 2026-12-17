@@ -1,21 +1,14 @@
 import asyncio
-import json
-import logging
-import os
 import uuid
 from datetime import UTC, datetime
 
-import redis.asyncio as aioredis
+from groundwork_shared.enums import PipelineStage
 from groundwork_shared.models import PipelineRunModel
-from sqlalchemy import select
 
 from groundwork_worker._db import get_session
 from groundwork_worker.app import celery_app
 from groundwork_worker.metrics import collect
-
-logger = logging.getLogger(__name__)
-
-_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6380/0")
+from groundwork_worker.progress import publish_event
 
 
 @celery_app.task(name="groundwork_worker.tasks.complete.complete_run", bind=True)
@@ -27,23 +20,25 @@ def complete_run(self, run_id: str, corpus_id: str) -> dict:
 async def mark_complete(run_id: str) -> None:
     metrics = await collect(run_id)
     async with get_session() as session:
-        result = await session.execute(
-            select(PipelineRunModel).where(PipelineRunModel.id == uuid.UUID(run_id))
-        )
-        run = result.scalar_one_or_none()
+        run = await session.get(PipelineRunModel, uuid.UUID(run_id))
         if run:
-            run.stage = "completed"
+            run.stage = str(PipelineStage.COMPLETED)
             run.progress = 1.0
-            run.metrics = metrics
+            run.metrics = merge_metrics(run.metrics or {}, metrics)
+            run.error_message = None
             run.completed_at = datetime.now(UTC)
             await session.commit()
 
-    try:
-        r = aioredis.Redis.from_url(_BROKER_URL, decode_responses=True)
-        await r.publish(
-            f"pipeline:{run_id}:progress",
-            json.dumps({"event": "pipeline_done", "stage": "completed", "progress": 1.0}),
-        )
-        await r.aclose()
-    except aioredis.RedisError as exc:
-        logger.debug("pipeline_done_publish_skipped: %s", exc)
+    publish_event(
+        run_id,
+        {"event": "pipeline_done", "stage": str(PipelineStage.COMPLETED), "progress": 1.0},
+    )
+
+
+def merge_metrics(earlier: dict[str, object], latest: dict[str, object]) -> dict[str, object]:
+    merged = {**earlier, **latest}
+    for group, values in latest.items():
+        before = earlier.get(group)
+        if isinstance(before, dict) and isinstance(values, dict):
+            merged[group] = {**before, **values}
+    return merged

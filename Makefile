@@ -70,9 +70,6 @@ dev-web:
 dev:
 	$(MAKE) -j3 dev-api dev-worker dev-web
 
-preflight: require-env
-	uv run --package groundwork-worker --env-file .env python scripts/preflight.py
-
 pipeline:
 	uv run --package groundwork-worker --env-file .env groundwork-pipeline $(ARGS)
 
@@ -191,12 +188,14 @@ lint:
 	bun --filter @groundwork/web lint
 
 format:
-	uv run ruff format apps/ packages/
-	uv run ruff check --fix apps/ packages/
+	uv run ruff format apps/ packages/ scripts/
+	uv run ruff check --fix apps/ packages/ scripts/
 	bun --filter @groundwork/web format
 
 typecheck:
 	cd apps/api && uv run pyright .
+	cd apps/worker && uv run pyright .
+	cd packages/shared && uv run --package groundwork-worker pyright .
 	cd apps/web && bunx tsc --noEmit
 
 build:

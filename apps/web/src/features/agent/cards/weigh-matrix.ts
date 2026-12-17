@@ -1,12 +1,11 @@
 import type { EvidencePiece, EvidenceStance, ToulminComponentType } from "@/lib/types";
-import { pieceKey } from "@/features/workspace/piece-key";
+import { pieceKey, type Tally } from "@/lib/evidence";
 
 export interface MatrixHypothesis {
   id: string;
   label: string;
   text: string;
-  supportCount: number;
-  attackCount: number;
+  tally: Tally;
   pieces: Pick<
     EvidencePiece,
     "argument_id" | "component_id" | "component_type" | "text" | "stance" | "confidence"

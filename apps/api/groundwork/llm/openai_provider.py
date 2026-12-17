@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import cast
@@ -14,7 +13,7 @@ from openai import (
 from openai.types.chat import ChatCompletionMessageParam
 
 from groundwork.infrastructure.openai import get_chat_client, workbench_model
-from groundwork.llm.types import LlmMessage, LlmResponse, ToolCall, ToolDefinition
+from groundwork.llm.types import LlmMessage
 
 logger = logging.getLogger(__name__)
 
@@ -52,15 +51,14 @@ class OpenAICompatibleProvider:
     def __init__(self, model: str) -> None:
         self._model = model
 
-    async def complete_with_tools(
+    async def complete(
         self,
         messages: list[LlmMessage],
-        tools: list[ToolDefinition],
         *,
         temperature: float = 0.1,
         max_tokens: int | None = None,
         json_object: bool = False,
-    ) -> LlmResponse:
+    ) -> str:
         client = await get_chat_client()
         kwargs: dict = {
             "model": self._model,
@@ -68,29 +66,11 @@ class OpenAICompatibleProvider:
             "stream": False,
             **sampling_params(self._model, temperature, max_tokens),
         }
-        if tools:
-            kwargs["tools"] = [t.to_openai() for t in tools]
-        if json_object and not tools:
+        if json_object:
             kwargs["response_format"] = {"type": "json_object"}
 
         resp = await _with_retries(lambda: client.chat.completions.create(**kwargs))
-        msg = resp.choices[0].message
-
-        parsed_tool_calls: list[ToolCall] = []
-        if msg.tool_calls:
-            for tc in msg.tool_calls:
-                try:
-                    args: dict = json.loads(tc.function.arguments)
-                except json.JSONDecodeError:
-                    logger.warning("tool_call_bad_json tool=%s", tc.function.name)
-                    args = {}
-                parsed_tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
-
-        return LlmResponse(
-            content=msg.content or "",
-            tool_calls=parsed_tool_calls,
-            finish_reason=resp.choices[0].finish_reason or "stop",
-        )
+        return resp.choices[0].message.content or ""
 
     async def stream_text(
         self,

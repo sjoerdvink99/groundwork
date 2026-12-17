@@ -73,7 +73,7 @@ export function GenerateCard({
 }) {
   if (candidates.length === 0) {
     return (
-      <Card title="Candidate claims" accent="--color-claim">
+      <Card title="Candidate claims">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           The selected evidence did not support a confident candidate claim. Try adding more grounds
           to the selection.
@@ -82,7 +82,7 @@ export function GenerateCard({
     );
   }
   return (
-    <Card title="Candidate claims" accent="--color-claim" count={candidates.length}>
+    <Card title="Candidate claims" count={candidates.length}>
       <p className="text-[9px] leading-relaxed text-muted-foreground/70">
         Claims the selected evidence supports, strongest first. Promote one to test it against the
         whole corpus.

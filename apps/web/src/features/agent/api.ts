@@ -77,7 +77,7 @@ export async function* streamAgent(
   if (!receivedDone) {
     yield {
       type: "agent.done",
-      data: { argument_ids: [], elapsed_ms: 0, exit_reason: "error", steps_completed: 0 },
+      data: { argument_ids: [], elapsed_ms: 0, exit_reason: "error" },
     };
   }
 }

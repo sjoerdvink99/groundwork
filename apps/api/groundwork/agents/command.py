@@ -4,7 +4,7 @@ from typing import Literal
 
 from groundwork_shared.grammar import COMPONENT_KINDS, NodeKind
 
-from groundwork.agents.parsing import extract_json_object
+from groundwork.agents.parsing import extract_json_object, text_field
 from groundwork.llm.provider import LLMProvider
 from groundwork.llm.types import LlmMessage
 
@@ -100,7 +100,7 @@ def _coerce_claims(raw: object) -> tuple[str, ...]:
         return ()
     claims: list[str] = []
     for entry in raw:
-        text = str(entry).strip()[:_CLAIM_LIMIT]
+        text = str(entry or "").strip()[:_CLAIM_LIMIT]
         if text and text not in claims:
             claims.append(text)
     return tuple(claims[:_MAX_CLAIMS])
@@ -109,10 +109,10 @@ def _coerce_claims(raw: object) -> tuple[str, ...]:
 def coerce_directive(data: object, utterance: str) -> Directive:
     if not isinstance(data, dict):
         return Directive(intent="unclear", reply=_FALLBACK_REPLY)
-    reply = str(data.get("reply", "")).strip()[:_REPLY_LIMIT]
-    intent = str(data.get("intent", "")).strip().lower()
+    reply = text_field(data, "reply")[:_REPLY_LIMIT]
+    intent = text_field(data, "intent").lower()
     if intent == "gather":
-        query = str(data.get("query", "")).strip()[:_QUERY_LIMIT] or utterance[:_QUERY_LIMIT]
+        query = text_field(data, "query")[:_QUERY_LIMIT] or utterance[:_QUERY_LIMIT]
         return Directive(
             intent="gather",
             reply=reply or "Gathering matching components.",
@@ -129,7 +129,7 @@ def coerce_directive(data: object, utterance: str) -> Directive:
                 claims=claims,
             )
     if intent == "ask":
-        question = str(data.get("question", "")).strip()[:_QUERY_LIMIT] or utterance[:_QUERY_LIMIT]
+        question = text_field(data, "question")[:_QUERY_LIMIT] or utterance[:_QUERY_LIMIT]
         return Directive(
             intent="ask",
             reply=reply or "Answering from the corpus.",
@@ -144,12 +144,12 @@ async def interpret(utterance: str, provider: LLMProvider) -> Directive:
         LlmMessage(role="user", content=f"ANALYST REQUEST: {utterance.strip()}"),
     ]
     try:
-        resp = await provider.complete_with_tools(messages, [], temperature=0.0, json_object=True)
+        content = await provider.complete(messages, temperature=0.0, json_object=True)
     except Exception as exc:
         logger.warning("command_interpret_failed error=%s", exc)
         return Directive(intent="unclear", reply=_FALLBACK_REPLY)
-    parsed = extract_json_object(resp.content)
+    parsed = extract_json_object(content)
     if parsed is None:
-        logger.warning("command_interpret_unparseable content=%r", resp.content[:200])
+        logger.warning("command_interpret_unparseable content=%r", content[:200])
         return Directive(intent="unclear", reply=_FALLBACK_REPLY)
     return coerce_directive(parsed, utterance)

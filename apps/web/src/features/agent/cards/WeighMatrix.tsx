@@ -127,7 +127,7 @@ export function WeighMatrix({
 }: {
   hypotheses: MatrixHypothesis[];
   leaderId: string | null;
-  onCycle: (hypothesisId: string, argumentId: string, next: EvidenceStance) => void;
+  onCycle: (hypothesisId: string, key: string, next: EvidenceStance) => void;
 }) {
   const rows = useMemo(() => buildMatrixRows(hypotheses), [hypotheses]);
 
@@ -156,7 +156,7 @@ export function WeighMatrix({
             </span>
             <span className="text-[8px] font-semibold tabular-nums text-muted-foreground/70">
               {h.pieces.some((p) => p.stance !== "neutral")
-                ? `+${h.supportCount} / −${h.attackCount}`
+                ? `+${h.tally.support} / −${h.tally.attack}`
                 : "—"}
             </span>
           </div>

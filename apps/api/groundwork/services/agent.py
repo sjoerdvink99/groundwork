@@ -63,7 +63,6 @@ def _build_agent_context(
     )
 
     return AgentContext(
-        request=request,
         query=query,
         use_case=request.use_case,
         operation=request.operation,

@@ -67,7 +67,7 @@ export function CompareCard({
   const profiles = argumentsProfiles ?? [];
   if (profiles.length === 0 && pairs.length === 0) {
     return (
-      <Card title="Argument Comparison" accent="--color-primary">
+      <Card title="Argument Comparison">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           Nothing to compare — select at least two claim-bearing arguments.
         </p>
@@ -76,11 +76,7 @@ export function CompareCard({
   }
 
   return (
-    <Card
-      title="Argument Comparison"
-      accent="--color-primary"
-      count={profiles.length > 1 ? profiles.length : undefined}
-    >
+    <Card title="Argument Comparison" count={profiles.length > 1 ? profiles.length : undefined}>
       {profiles.map((p) => (
         <div key={p.argument_id} className="rounded-md border px-2 py-1.5">
           <div className="flex items-center gap-1.5">

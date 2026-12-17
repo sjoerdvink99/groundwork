@@ -57,3 +57,15 @@ def extract_json_array(text: str) -> list[dict[str, Any]] | None:
     if salvaged:
         logger.warning("json_array_truncated recovered=%d", len(salvaged))
     return salvaged
+
+
+def text_field(entry: dict[str, Any], key: str) -> str:
+    return str(entry.get(key) or "").strip()
+
+
+def indexed_items[T](entry: dict[str, Any], key: str, items: list[T]) -> list[T]:
+    raw = entry.get(key)
+    if not isinstance(raw, list):
+        return []
+    positions = [int(n) for n in raw if isinstance(n, int | float | str) and str(n).isdecimal()]
+    return [items[n - 1] for n in positions if 1 <= n <= len(items)]

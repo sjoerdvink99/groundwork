@@ -5,11 +5,11 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type {
   CitationHandle,
+  EvidenceStance,
   OperationResultPayload,
   ToulminComponentType,
-  WeighHypothesis,
 } from "@/lib/types";
-import type { WorkspaceResultStatus } from "@/stores/workspace-store";
+import type { StanceTarget, WorkspaceResultStatus } from "@/stores/workspace-store";
 import { OperationResultCard } from "@/features/agent/cards/OperationResultCard";
 import { isUngrounded, tallyTier } from "@/features/agent/cards/stance";
 import { KindMark } from "@/components/KindMark";
@@ -28,23 +28,9 @@ function count(n: number, singular: string, plural = `${singular}s`): string {
 function payloadHeadline(payload: OperationResultPayload): string {
   switch (payload.type) {
     case "evidence":
-      return isUngrounded(payload.supporting.length, payload.opposing.length)
-        ? "No bearing evidence"
-        : `${tallyTier(payload.supporting.length, payload.opposing.length)} · +${payload.supporting.length} / −${payload.opposing.length}`;
-    case "weigh": {
-      if (payload.hypotheses.every((h) => isUngrounded(h.supporting.length, h.opposing.length)))
-        return "No bearing evidence";
-      const margin = (h: WeighHypothesis) => h.supporting.length - h.opposing.length;
-      const leader = payload.hypotheses.reduce<WeighHypothesis | null>(
-        (best, h) => (!best || margin(h) > margin(best) ? h : best),
-        null,
-      );
-      return leader
-        ? `Leading: ${gist(leader.text, 6)} · +${leader.supporting.length} / −${leader.opposing.length}`
-        : "No claims weighed";
-    }
+    case "weigh":
     case "impact":
-      return `Strengthens ${payload.strengthens.length} · weakens ${payload.weakens.length}`;
+      return "";
     case "stability": {
       const exposed = payload.results.filter((r) => r.robustness === "exposed").length;
       return exposed > 0
@@ -91,7 +77,7 @@ export interface ResultNodeData extends Record<string, unknown> {
   citationMap: Record<string, CitationHandle>;
   corpusId: string;
   onRemove: (id: string) => void;
-  onPayloadChange: (id: string, payload: OperationResultPayload) => void;
+  onSetStance: (target: StanceTarget, stance: EvidenceStance) => void;
 }
 
 function ReasoningTrace({ steps }: { steps: string[] }) {
@@ -194,6 +180,7 @@ function ResultNodeComponent({ id, data, selected }: NodeProps<ResultFlowNode>) 
           {data.status === "running" && (
             <Loader2 size={13} className="animate-spin text-muted-foreground" />
           )}
+          {data.status === "error" && <span className="text-[12px] text-destructive">failed</span>}
         </div>
         {payload?.type === "evidence" ? (
           isUngrounded(payload.supporting.length, payload.opposing.length) ? (
@@ -289,7 +276,9 @@ function ResultNodeComponent({ id, data, selected }: NodeProps<ResultFlowNode>) 
             payload={data.payload}
             corpusId={data.corpusId}
             citationMap={citationMap}
-            onPayloadChange={(payload) => data.onPayloadChange(id, payload)}
+            onSetStance={(claimId, evidenceKey, stance) =>
+              data.onSetStance({ resultId: id, claimId, evidenceKey }, stance)
+            }
           />
         )}
         {processedText.trim() && data.narrationStale && (
@@ -329,6 +318,11 @@ function ResultNodeComponent({ id, data, selected }: NodeProps<ResultFlowNode>) 
         )}
         {data.status === "running" && !data.payload && !processedText.trim() && (
           <p className="py-2 text-[11px] text-muted-foreground">Working…</p>
+        )}
+        {data.status === "error" && (
+          <p className="py-2 text-[11px] text-destructive">
+            This operation did not finish. Check the workbench model, then run it again.
+          </p>
         )}
       </div>
     </div>

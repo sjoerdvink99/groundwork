@@ -76,7 +76,9 @@ def test_strong_qualifier_is_downgraded_when_the_claim_hedges():
         claim_text="Carbon emissions may suggest a warming trend in the atmosphere",
         qualifier_strength=QualifierStrength.STRONG,
     )
-    assert _apply_semantic_corrections(argument).qualifier.strength == QualifierStrength.MODERATE
+    qualifier = _apply_semantic_corrections(argument).qualifier
+    assert qualifier is not None
+    assert qualifier.strength == QualifierStrength.MODERATE
 
 
 def test_strong_qualifier_survives_an_unhedged_claim():
@@ -84,7 +86,9 @@ def test_strong_qualifier_survives_an_unhedged_claim():
         claim_text="Carbon emissions cause global temperature increases unambiguously",
         qualifier_strength=QualifierStrength.STRONG,
     )
-    assert _apply_semantic_corrections(argument).qualifier.strength == QualifierStrength.STRONG
+    qualifier = _apply_semantic_corrections(argument).qualifier
+    assert qualifier is not None
+    assert qualifier.strength == QualifierStrength.STRONG
 
 
 def test_claim_key_is_stable_under_case_and_whitespace():

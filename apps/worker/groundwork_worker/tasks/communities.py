@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import uuid
 
 import networkx as nx
@@ -25,8 +24,6 @@ from groundwork_worker.progress import RedisReporter, mark_stage
 from groundwork_worker.prompts.community_summary import build_community_summary_prompt
 from groundwork_worker.prompts.schemas import CommunitySummaryOutput
 
-logger = logging.getLogger(__name__)
-
 
 @celery_app.task(
     name="groundwork_worker.tasks.communities.build_communities",
@@ -46,7 +43,7 @@ def build_communities(self, run_id: str, corpus_id: str, session_id: str | None 
 
 
 async def _build_and_mark(run_id: str, corpus_id: str, session_id: str | None) -> None:
-    await mark_stage(run_id, PipelineStage.CLUSTERING, 0.75)
+    await mark_stage(run_id, PipelineStage.CLUSTERING, 0.83)
     await build_corpus_communities(corpus_id, session_id=session_id)
 
 
@@ -136,7 +133,7 @@ async def build_corpus_communities(corpus_id: str, session_id: str | None = None
         await session.commit()
 
         for community_nodes in communities:
-            community_arg_ids = [n for n in community_nodes if n in arg_id_set]
+            community_arg_ids = [n for n in sorted(community_nodes) if n in arg_id_set]
             if len(community_arg_ids) < config.community_min_size:
                 continue
 

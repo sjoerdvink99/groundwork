@@ -50,8 +50,6 @@ YIELD_HIGH = 0.7
 
 _MILLION = 1_000_000
 
-# Approximate list prices in USD per million tokens, as of July 2026.
-# Update alongside the provider's pricing page; unlisted models render unpriced.
 PRICES: dict[str, tuple[float, float]] = {
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),

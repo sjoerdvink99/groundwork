@@ -17,6 +17,7 @@ const SPACE_TYPES: Record<SubstrateSpace, ToulminComponentType[]> = {
 export function useBridgeColors(corpusId: string | null): Map<string, string> {
   const { data } = useArgumentGraph(corpusId ?? "");
   const panelEncodings = useUIStore((s) => s.panelEncodings);
+  const visibleComponents = useUIStore((s) => s.visibleComponents);
   const lens = useLensStore((s) => s.lens);
 
   return useMemo(() => {
@@ -35,7 +36,8 @@ export function useBridgeColors(corpusId: string | null): Map<string, string> {
     ][]) {
       const encoding = panelEncodings[space];
       if (!encoding || !isAttributeChannel(encoding.color)) continue;
-      const base = projectNodes(data.nodes, types);
+      const visible = types.filter((type) => visibleComponents[type]);
+      const base = projectNodes(data.nodes, visible);
       const scale = buildColorScale(attribute(encoding.color), base, ctx);
       for (const n of base) {
         const color = scale.colorOf(n);
@@ -43,5 +45,5 @@ export function useBridgeColors(corpusId: string | null): Map<string, string> {
       }
     }
     return map;
-  }, [data, panelEncodings, lens]);
+  }, [data, panelEncodings, visibleComponents, lens]);
 }

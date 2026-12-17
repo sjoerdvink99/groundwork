@@ -1,8 +1,6 @@
 import asyncio
-import logging
 import uuid
 from dataclasses import dataclass
-from datetime import date
 
 from groundwork_shared.entities import CorpusContext
 from groundwork_shared.enums import PipelineStage, RebuttalAddressed, ValidationStatus
@@ -15,6 +13,7 @@ from groundwork_worker._db import get_session
 from groundwork_worker.app import celery_app
 from groundwork_worker.config import PipelineConfig
 from groundwork_worker.corpus import load_corpus_context
+from groundwork_worker.dates import year_end
 from groundwork_worker.llm import (
     LlmBackend,
     extraction_config,
@@ -28,8 +27,6 @@ from groundwork_worker.prompts.critical_questions import build_critical_question
 from groundwork_worker.prompts.schemas import CriticalQuestionsOutput, WarrantVerificationOutput
 from groundwork_worker.prompts.verification import build_verification_prompt
 from groundwork_worker.reporting import SilentReporter, StageReporter
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -88,10 +85,9 @@ def _apply_verification(
 ) -> None:
     warrant.reasoning_trace = verification.reasoning
 
-    if verification.valid_until_estimate_year:
-        estimated_expiry = date(verification.valid_until_estimate_year, 12, 31)
-        if warrant.valid_until is None or estimated_expiry < warrant.valid_until:
-            warrant.valid_until = estimated_expiry
+    estimated_expiry = year_end(verification.valid_until_estimate_year)
+    if estimated_expiry and (warrant.valid_until is None or estimated_expiry < warrant.valid_until):
+        warrant.valid_until = estimated_expiry
 
     if not verification.is_valid and not verification.refined_warrant:
         warrant.validation_status = str(ValidationStatus.REJECTED)

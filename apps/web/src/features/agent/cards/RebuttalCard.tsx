@@ -127,7 +127,7 @@ export function RebuttalCard({
 
   if (counters.length === 0 && candidates.length === 0) {
     return (
-      <Card title="Rebuttals" accent="--color-rebuttal">
+      <Card title="Rebuttals">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           No counter-evidence was found and no confident rebuttal could be proposed.
         </p>
@@ -136,7 +136,7 @@ export function RebuttalCard({
   }
 
   return (
-    <Card title="Rebuttals" accent="--color-rebuttal" count={candidates.length || counters.length}>
+    <Card title="Rebuttals" count={candidates.length || counters.length}>
       {candidates.length > 0 && (
         <>
           <p className="text-[9px] leading-relaxed text-muted-foreground/70">

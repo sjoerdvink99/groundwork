@@ -30,12 +30,6 @@
   --color-qualifier: #9ca3af;
   --color-rebuttal: #ef4444;
 
-  --color-agent-analyst: #3b82f6;
-  --color-agent-evaluator: #f59e0b;
-  --color-agent-generator: #22c55e;
-  --color-agent-orchestrator: #8b5cf6;
-  --color-agent-conversational: #9ca3af;
-
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", monospace;
 
@@ -207,55 +201,11 @@ body {
   animation: gw-pop-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes gw-typing {
-  0%,
-  60%,
-  100% {
-    opacity: 0.25;
-    transform: translateY(0);
-  }
-  30% {
-    opacity: 1;
-    transform: translateY(-2px);
-  }
-}
-
-.gw-typing-dot {
-  animation: gw-typing 1.2s ease-in-out infinite;
-}
-
-@keyframes gw-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
-}
-
-.gw-shimmer {
-  background: linear-gradient(
-    90deg,
-    var(--color-muted-foreground) 0%,
-    color-mix(in oklch, var(--color-muted-foreground) 30%, transparent) 40%,
-    var(--color-foreground) 50%,
-    color-mix(in oklch, var(--color-muted-foreground) 30%, transparent) 60%,
-    var(--color-muted-foreground) 100%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: gw-shimmer 2s linear infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .gw-fade-up,
   .gw-fade-in,
   .gw-slide-in-left,
   .gw-pop-in,
-  .gw-typing-dot,
-  .gw-shimmer,
   .gw-grow-bar {
     animation: none;
   }

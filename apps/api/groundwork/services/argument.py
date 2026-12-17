@@ -9,7 +9,6 @@ from groundwork_shared.enums import (
     RebuttalAddressed,
     RebuttalType,
     RelationSource,
-    RetractionStatus,
     ValidationStatus,
     WarrantType,
 )
@@ -20,7 +19,6 @@ from groundwork.domain.entities import (
     ArgumentRead,
     BackingRead,
     ClaimRead,
-    DocumentRead,
     DocumentReader,
     GroundsRead,
     QualifierRead,
@@ -34,12 +32,12 @@ from groundwork.repositories.models import (
     ArgumentModel,
     BackingModel,
     ClaimModel,
-    DocumentModel,
     GroundsModel,
     QualifierModel,
     RebuttalModel,
     WarrantModel,
 )
+from groundwork.services.document import document_to_read
 
 
 def _claim_to_read(c: ClaimModel) -> ClaimRead:
@@ -123,23 +121,6 @@ def _rebuttal_to_read(r: RebuttalModel) -> RebuttalRead:
         addressed=RebuttalAddressed(r.addressed),
         introduced_at=r.introduced_at,
         quote=r.quote,
-    )
-
-
-def _doc_to_read(d: DocumentModel) -> DocumentRead:
-    return DocumentRead(
-        id=d.id,
-        corpus_id=d.corpus_id,
-        filename=d.filename,
-        title=d.title,
-        authors=d.authors,
-        year=d.year,
-        doi=d.doi,
-        source_type=d.source_type,
-        sentence_count=d.sentence_count,
-        created_at=d.created_at,
-        publication_date=d.publication_date,
-        retraction_status=RetractionStatus(d.retraction_status),
     )
 
 
@@ -236,5 +217,5 @@ class ArgumentService:
             warrant=_warrant_to_read(arg.warrants[0]) if arg.warrants else None,
             backings=[_backing_to_read(b) for b in arg.backings],
             rebuttals=[_rebuttal_to_read(r) for r in arg.rebuttals],
-            document=_doc_to_read(arg.document) if arg.document else None,
+            document=document_to_read(arg.document) if arg.document else None,
         )

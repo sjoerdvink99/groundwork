@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import uuid
 
 from groundwork_shared.entities import CorpusContext
@@ -25,8 +24,6 @@ from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
 from groundwork_worker.prompts.grounding import build_grounding_prompt
 from groundwork_worker.reporting import SilentReporter, StageReporter
-
-logger = logging.getLogger(__name__)
 
 
 @celery_app.task(

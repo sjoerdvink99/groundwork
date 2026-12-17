@@ -27,8 +27,6 @@ class Settings(BaseSettings):
     llm_session_ttl_seconds: int = 3600
     worker_internal_secret: str = ""
 
-    api_host: str = "0.0.0.0"
-    api_port: int = 8000
     api_cors_origins: list[str] = ["http://localhost:5173"]
 
     celery_broker_url: str = "redis://localhost:6380/0"
@@ -36,10 +34,7 @@ class Settings(BaseSettings):
 
     agent_vector_search_threshold: float = 0.10
 
-    agent_model: str = "llama3.1:8b"
-    agent_worker_model: str = "llama3.1:8b"
-    agent_max_iterations: int = 6
-    agent_tool_temperature: float = 0.1
+    agent_model: str = ""
     agent_synthesis_temperature: float = 0.2
     agent_max_selected_arguments: int = 15
 
@@ -50,19 +45,17 @@ class Settings(BaseSettings):
     qdrant_components_collection: str = "groundwork_components"
     qdrant_embedding_dim: int = 768
 
-    @field_validator("api_port")
-    @classmethod
-    def validate_api_port(cls, v: int) -> int:
-        if not (1 <= v <= 65535):
-            raise ValueError("api_port must be between 1 and 65535")
-        return v
-
     @field_validator("llm_session_ttl_seconds")
     @classmethod
     def validate_llm_session_ttl(cls, v: int) -> int:
         if v < 60:
             raise ValueError("llm_session_ttl_seconds must be at least 60")
         return v
+
+    @model_validator(mode="after")
+    def default_agent_model(self) -> "Settings":
+        self.agent_model = self.agent_model or self.openai_model
+        return self
 
     @model_validator(mode="after")
     def validate_embedding_dims(self) -> "Settings":

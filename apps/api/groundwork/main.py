@@ -19,7 +19,6 @@ from groundwork.routes import (
     draft,
     gist,
     health,
-    hypothesis,
     internal,
     llm_session,
     pipeline,
@@ -64,7 +63,6 @@ def create_app() -> FastAPI:
     app.include_router(pipeline.router, prefix=prefix)
     app.include_router(views.router, prefix=prefix)
     app.include_router(agent.router, prefix=prefix)
-    app.include_router(hypothesis.router, prefix=prefix)
     app.include_router(substrate.router, prefix=prefix)
     app.include_router(search.router, prefix=prefix)
     app.include_router(command.router, prefix=prefix)

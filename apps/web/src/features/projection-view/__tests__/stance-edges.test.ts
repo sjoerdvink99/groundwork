@@ -52,8 +52,6 @@ function weighResult(pieces: EvidencePiece[], id = "r1"): WorkspaceResult {
         {
           id: "h1",
           text: "H",
-          support_count: pieces.filter((p) => p.stance === "support").length,
-          attack_count: pieces.filter((p) => p.stance === "attack").length,
           supporting: pieces.filter((p) => p.stance === "support"),
           opposing: pieces.filter((p) => p.stance === "attack"),
           neutral: pieces.filter((p) => p.stance === "neutral"),

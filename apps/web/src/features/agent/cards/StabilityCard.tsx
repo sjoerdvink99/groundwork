@@ -31,7 +31,7 @@ export function StabilityCard({
 }) {
   if (results.length === 0) {
     return (
-      <Card title="Structural Robustness" accent="--color-grounds">
+      <Card title="Structural Robustness">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
           No claim-bearing arguments in the selection to check.
         </p>
@@ -39,11 +39,7 @@ export function StabilityCard({
     );
   }
   return (
-    <Card
-      title="Structural Robustness"
-      accent="--color-grounds"
-      count={results.length > 1 ? results.length : undefined}
-    >
+    <Card title="Structural Robustness" count={results.length > 1 ? results.length : undefined}>
       {results.map((r) => {
         const loadBearing = r.load_bearing ?? [];
         return (

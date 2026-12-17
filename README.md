@@ -71,6 +71,24 @@ make test           # run all tests
 
 ---
 
+## Citation
+
+If you use Groundwork in your research, please cite [our paper](https://arxiv.org/abs/2611.09840):
+
+```bibtex
+@misc{vink2026groundwork,
+  title         = {GroundWork: Bridging Human and LLM Reasoning Through a Structured Argumentation Model},
+  author        = {Sjoerd Vink and Byungmoo Kim and Michael Behrisch and Adam Coscia and Remco Chang},
+  year          = {2026},
+  eprint        = {2611.09840},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.HC},
+  url           = {https://arxiv.org/abs/2611.09840}
+}
+```
+
+---
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

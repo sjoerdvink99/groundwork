@@ -28,7 +28,10 @@ describe("buildReport", () => {
   });
 
   it("reports quote anchoring against located plus unlocatable only", () => {
-    const line = labelled({ quotes: { located: 90, unlocatable: 10, absent: 40 } }, "Quotes anchored");
+    const line = labelled(
+      { quotes: { located: 90, unlocatable: 10, absent: 40 } },
+      "Quotes anchored",
+    );
     expect(line?.value).toBe("90%");
     expect(line?.hint).toBe("10 could not be located");
   });
@@ -40,7 +43,10 @@ describe("buildReport", () => {
   });
 
   it("splits warrant outcomes across the three statuses", () => {
-    const line = labelled({ warrants: { confirmed: 6, modified: 3, rejected: 1 } }, "Warrants confirmed");
+    const line = labelled(
+      { warrants: { confirmed: 6, modified: 3, rejected: 1 } },
+      "Warrants confirmed",
+    );
     expect(line?.value).toBe("60%");
     expect(line?.hint).toBe("3 refined · 1 rejected");
   });

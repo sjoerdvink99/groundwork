@@ -1,6 +1,7 @@
 import asyncio
 import copy
 import json
+import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -12,13 +13,19 @@ from openai import (
     APIConnectionError,
     APITimeoutError,
     AsyncOpenAI,
+    ContentFilterFinishReasonError,
     InternalServerError,
+    LengthFinishReasonError,
     RateLimitError,
 )
+from openai.types.chat import ChatCompletionMessageParam
+from openai.types.shared_params import ResponseFormatJSONSchema
 from pydantic import BaseModel, ValidationError
 
 from groundwork_worker.config import PipelineConfig, get_config
 from groundwork_worker.credentials import resolve
+
+logger = logging.getLogger(__name__)
 
 _client: AsyncOpenAI | None = None
 _slot_clients: dict[tuple[str, str], AsyncOpenAI] = {}
@@ -49,17 +56,15 @@ async def gather_bounded[T, R](
     on_result: Callable[[T, R], None] | None = None,
 ) -> list[R]:
     semaphore = asyncio.Semaphore(max(1, limit))
-    results: list[R | None] = [None] * len(items)
 
-    async def run(index: int, item: T) -> None:
+    async def run(item: T) -> R:
         async with semaphore:
             outcome = await operation(item)
-        results[index] = outcome
         if on_result:
             on_result(item, outcome)
+        return outcome
 
-    await asyncio.gather(*(run(index, item) for index, item in enumerate(items)))
-    return [result for result in results]  # type: ignore[misc]
+    return list(await asyncio.gather(*(run(item) for item in items)))
 
 
 async def embed_texts(client: AsyncOpenAI, model: str, texts: list[str]) -> list[list[float]]:
@@ -79,6 +84,7 @@ def get_embedding_client() -> AsyncOpenAI:
         _client = AsyncOpenAI(
             api_key=os.getenv("OPENAI_API_KEY", ""),
             base_url=os.getenv("OPENAI_BASE_URL") or None,
+            max_retries=0,
         )
     return _client
 
@@ -96,6 +102,7 @@ def get_llm_backend(session_id: str | None = None) -> LlmBackend:
         _slot_clients[key] = AsyncOpenAI(
             api_key=credentials.api_key or "ollama",
             base_url=credentials.base_url or None,
+            max_retries=0,
         )
     return LlmBackend(client=_slot_clients[key], provider=credentials.provider)
 
@@ -134,16 +141,16 @@ def _grammar_schema(response_model: type[BaseModel]) -> dict[str, Any]:
 async def _guided_structured[T: BaseModel](
     client: AsyncOpenAI,
     model: str,
-    messages: list[dict[str, Any]],
+    messages: list[ChatCompletionMessageParam],
     response_model: type[T],
     temperature: float,
 ) -> T | None:
-    response_format = {
+    response_format: ResponseFormatJSONSchema = {
         "type": "json_schema",
         "json_schema": {"name": response_model.__name__, "schema": _grammar_schema(response_model)},
     }
 
-    async def complete(msgs: list[dict[str, Any]], temp: float) -> str:
+    async def complete(msgs: list[ChatCompletionMessageParam], temp: float) -> str:
         response = await with_retries(
             lambda: client.chat.completions.create(
                 model=model,
@@ -159,7 +166,8 @@ async def _guided_structured[T: BaseModel](
         raw = await complete(messages, temperature)
         return response_model.model_validate(json.loads(raw))
     except (json.JSONDecodeError, ValidationError) as exc:
-        repair = messages + [
+        repair: list[ChatCompletionMessageParam] = [
+            *messages,
             {"role": "assistant", "content": raw},
             {
                 "role": "user",
@@ -179,7 +187,7 @@ async def _guided_structured[T: BaseModel](
 async def structured_completion[T: BaseModel](
     backend: LlmBackend,
     model: str,
-    messages: list[dict[str, Any]],
+    messages: list[ChatCompletionMessageParam],
     response_model: type[T],
     temperature: float = 0.0,
 ) -> T | None:
@@ -188,12 +196,16 @@ async def structured_completion[T: BaseModel](
             backend.client, model, messages, response_model, temperature
         )
     kwargs: dict[str, Any] = {} if is_reasoning_model(model) else {"temperature": temperature}
-    response = await with_retries(
-        lambda: backend.client.beta.chat.completions.parse(
-            model=model,
-            messages=messages,
-            response_format=response_model,
-            **kwargs,
+    try:
+        response = await with_retries(
+            lambda: backend.client.beta.chat.completions.parse(
+                model=model,
+                messages=messages,
+                response_format=response_model,
+                **kwargs,
+            )
         )
-    )
+    except (LengthFinishReasonError, ContentFilterFinishReasonError, ValidationError) as exc:
+        logger.warning("structured_completion_unusable error=%s", type(exc).__name__)
+        return None
     return response.choices[0].message.parsed

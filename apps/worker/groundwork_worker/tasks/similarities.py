@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import uuid
 
 import numpy as np
@@ -8,16 +7,10 @@ from groundwork_shared.models import WarrantSimilarityModel
 from sqlalchemy.dialects.postgresql import insert
 
 from groundwork_worker._db import get_session
-from groundwork_worker._qdrant import (
-    COMPONENTS_COLLECTION,
-    component_filter,
-    get_qdrant_client,
-)
+from groundwork_worker._qdrant import scroll_components
 from groundwork_worker.app import celery_app
 from groundwork_worker.config import get_config
 from groundwork_worker.progress import DOCUMENT_PHASE_WEIGHT, RedisReporter, mark_stage
-
-logger = logging.getLogger(__name__)
 
 
 @celery_app.task(
@@ -38,28 +31,12 @@ async def _compute_and_mark(run_id: str, corpus_id: str) -> None:
 
 async def compute_similarities(corpus_id: str) -> None:
     config = get_config()
-    qdrant = get_qdrant_client()
 
-    points: list = []
-    offset = None
-    while True:
-        batch, next_offset = await qdrant.scroll(
-            collection_name=COMPONENTS_COLLECTION,
-            scroll_filter=component_filter(corpus_id, "warrant"),
-            with_vectors=True,
-            with_payload=False,
-            limit=1000,
-            offset=offset,
-        )
-        points.extend(batch)
-        if next_offset is None:
-            break
-        offset = next_offset
-
+    points = await scroll_components(corpus_id, "warrant")
     if len(points) < 2:
         return
 
-    ids = [uuid.UUID(p.id) for p in points]
+    ids = [uuid.UUID(str(p.id)) for p in points]
     vectors = np.array([p.vector for p in points], dtype=np.float32)
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
     vectors = vectors / np.maximum(norms, 1e-8)
@@ -81,9 +58,9 @@ async def compute_similarities(corpus_id: str) -> None:
 
     async with get_session() as session:
         async with session.begin():
-            stmt = insert(WarrantSimilarityModel.__table__).values(rows)
+            stmt = insert(WarrantSimilarityModel)
             stmt = stmt.on_conflict_do_update(
                 index_elements=["warrant_id_a", "warrant_id_b"],
                 set_={"similarity": stmt.excluded.similarity},
             )
-            await session.execute(stmt)
+            await session.execute(stmt, rows)

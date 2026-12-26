@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Handle, Position, type NodeProps, type Node } from "@xyflow/react";
-import { AlertTriangle, Check, Loader2, Sparkles, X } from "lucide-react";
+import { AlertTriangle, Check, Loader2, RotateCcw, Sparkles, Square } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type {
@@ -9,7 +9,7 @@ import type {
   OperationResultPayload,
   ToulminComponentType,
 } from "@/lib/types";
-import type { StanceTarget, WorkspaceResultStatus } from "@/stores/workspace-store";
+import type { ResultProgress, StanceTarget, WorkspaceResultStatus } from "@/stores/workspace-store";
 import { OperationResultCard } from "@/features/agent/cards/OperationResultCard";
 import { isUngrounded, tallyTier } from "@/features/agent/cards/stance";
 import { KindMark } from "@/components/KindMark";
@@ -17,6 +17,7 @@ import { useCitationHover } from "@/lib/hover";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useArgumentDetailStore } from "@/stores/argument-detail-store";
 import { ClaimTallies, SupportTally } from "./glyphs";
+import { NodeActions } from "./NodeActions";
 import { gist, useZoomTier } from "./zoom-tier";
 
 const HANDLE_RE = /\[(A\d+(?:\.[A-Za-z]+\d*)?)\]/g;
@@ -66,10 +67,12 @@ function payloadHeadline(payload: OperationResultPayload): string {
   }
 }
 
-export interface ResultNodeData extends Record<string, unknown> {
+interface ResultNodeData extends Record<string, unknown> {
   operation: string;
   label: string;
   status: WorkspaceResultStatus;
+  error: string | null;
+  progress: ResultProgress | null;
   payload: OperationResultPayload | null;
   text: string;
   reasoning: string[];
@@ -77,7 +80,52 @@ export interface ResultNodeData extends Record<string, unknown> {
   citationMap: Record<string, CitationHandle>;
   corpusId: string;
   onRemove: (id: string) => void;
+  onStop: (id: string) => void;
+  onRetry: ((id: string) => void) | null;
   onSetStance: (target: StanceTarget, stance: EvidenceStance) => void;
+}
+
+function RunProgress({ progress }: { progress: ResultProgress | null }) {
+  const judged = progress ? `Judging evidence ${progress.done} of ${progress.total}` : "Working…";
+  const share = progress && progress.total > 0 ? progress.done / progress.total : 0;
+  return (
+    <div className="py-1.5" role="status">
+      <p className="text-[11px] text-muted-foreground">{judged}</p>
+      {progress && (
+        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-full rounded-full bg-primary transition-[width] duration-500"
+            style={{ width: `${share * 100}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UnfinishedRun({ error, onRetry }: { error: string | null; onRetry: (() => void) | null }) {
+  return (
+    <div className="py-1.5">
+      <p
+        className={`text-[11px] leading-relaxed ${error ? "text-destructive" : "text-muted-foreground"}`}
+      >
+        {error ?? "You stopped this run."}
+      </p>
+      {onRetry && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRetry();
+          }}
+          className="nodrag mt-1.5 inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-accent"
+        >
+          <RotateCcw size={10} />
+          Run again
+        </button>
+      )}
+    </div>
+  );
 }
 
 function ReasoningTrace({ steps }: { steps: string[] }) {
@@ -126,7 +174,7 @@ function CiteBadge({
         openDetail(citation.argument_id, type ?? undefined);
       }}
       className="nodrag mx-0.5 inline-flex cursor-pointer items-center gap-0.5 rounded bg-muted px-1 py-px align-baseline text-[9px] font-semibold leading-none text-foreground/75 ring-1 ring-inset ring-border transition-transform hover:scale-105"
-      title={`${type ?? "argument"} · ${citation.text_preview} — hover to locate in the spaces, click for details`}
+      title={`${type ?? "argument"} · ${citation.text_preview}. Hover to find it in the spaces, click for details.`}
     >
       {type && <KindMark type={type} size={9} />}
       {handle}
@@ -236,7 +284,7 @@ function ResultNodeComponent({ id, data, selected }: NodeProps<ResultFlowNode>) 
 
   return (
     <div
-      className={`gw-pill ${widthClass} overflow-hidden rounded-xl border bg-card shadow-md ${
+      className={`gw-pill group ${widthClass} overflow-hidden rounded-xl border bg-card shadow-md ${
         selected ? "ring-2 ring-primary/70" : ""
       }`}
       style={{ borderColor: "color-mix(in oklch, var(--color-primary) 35%, var(--color-border))" }}
@@ -252,19 +300,22 @@ function ResultNodeComponent({ id, data, selected }: NodeProps<ResultFlowNode>) 
           <Loader2 size={11} className="animate-spin text-muted-foreground" />
         ) : data.status === "done" ? (
           <Check size={11} className="text-muted-foreground/60" />
-        ) : (
-          <span className="text-[9px] text-destructive">error</span>
+        ) : null}
+        {data.status === "running" && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              data.onStop(id);
+            }}
+            title="Stop this run"
+            aria-label="Stop this run"
+            className="nodrag rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <Square size={9} fill="currentColor" />
+          </button>
         )}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            data.onRemove(id);
-          }}
-          className="nodrag ml-auto rounded p-0.5 text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground"
-          title="Remove result"
-        >
-          <X size={11} />
-        </button>
+        <NodeActions removeTitle="Remove result" onRemove={() => data.onRemove(id)} />
       </div>
 
       <div
@@ -291,7 +342,7 @@ function ResultNodeComponent({ id, data, selected }: NodeProps<ResultFlowNode>) 
           >
             <AlertTriangle size={10} className="mt-px shrink-0 text-muted-foreground/70" />
             <span className="text-[9px] leading-relaxed text-muted-foreground/80">
-              Written before your overrides. The figures above are current; this reading is not.
+              Written before your overrides. The figures above are current. This text is not.
             </span>
           </div>
         )}
@@ -316,13 +367,12 @@ function ResultNodeComponent({ id, data, selected }: NodeProps<ResultFlowNode>) 
             </ReactMarkdown>
           </div>
         )}
-        {data.status === "running" && !data.payload && !processedText.trim() && (
-          <p className="py-2 text-[11px] text-muted-foreground">Working…</p>
-        )}
-        {data.status === "error" && (
-          <p className="py-2 text-[11px] text-destructive">
-            This operation did not finish. Check the workbench model, then run it again.
-          </p>
+        {data.status === "running" && !data.payload && <RunProgress progress={data.progress} />}
+        {(data.status === "error" || data.status === "stopped") && (
+          <UnfinishedRun
+            error={data.status === "error" ? (data.error ?? "This run did not finish.") : null}
+            onRetry={data.onRetry && (() => data.onRetry?.(id))}
+          />
         )}
       </div>
     </div>

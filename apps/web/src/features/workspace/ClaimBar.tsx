@@ -1,38 +1,18 @@
 import { useMemo } from "react";
 import { RefreshCw, Scale } from "lucide-react";
-import {
-  matchSignature,
-  useWorkspaceStore,
-  type Assessment,
-  type SemanticGroup,
-  type WorkspaceNode,
-  type WorkspaceResult,
-} from "@/stores/workspace-store";
+import { useWorkspace } from "@/stores/use-workspace";
+import { matchSignature, useWorkspaceStore } from "@/stores/workspace-store";
 import { latestClaimStats, retestOperation, runningClaimIds } from "./claim-stats";
-
-const EMPTY_NODES: WorkspaceNode[] = [];
-const EMPTY_RESULTS: WorkspaceResult[] = [];
-const EMPTY_GROUPS: SemanticGroup[] = [];
-const EMPTY_ASSESSMENTS: Record<string, Assessment> = {};
+import { evidenceRequest, statedClaims, weighRequest } from "./requests";
 
 export function ClaimBar({ corpusId }: { corpusId: string }) {
-  const storeNodes = useWorkspaceStore((s) => s.workspaces[corpusId]?.nodes ?? EMPTY_NODES);
-  const storeResults = useWorkspaceStore((s) => s.workspaces[corpusId]?.results ?? EMPTY_RESULTS);
-  const groups = useWorkspaceStore((s) => s.workspaces[corpusId]?.groups ?? EMPTY_GROUPS);
-  const assessments = useWorkspaceStore(
-    (s) => s.workspaces[corpusId]?.assessments ?? EMPTY_ASSESSMENTS,
-  );
+  const workspace = useWorkspace(corpusId);
+  const { nodes, results } = workspace;
   const requestOperation = useWorkspaceStore((s) => s.requestOperation);
 
-  const claims = useMemo(
-    () =>
-      storeNodes.filter(
-        (n) => n.origin === "authored" && n.componentType === "claim" && n.text.trim(),
-      ),
-    [storeNodes],
-  );
-  const stats = useMemo(() => latestClaimStats(storeResults), [storeResults]);
-  const running = useMemo(() => runningClaimIds(storeResults).size > 0, [storeResults]);
+  const claims = useMemo(() => statedClaims(nodes), [nodes]);
+  const stats = useMemo(() => latestClaimStats(results), [results]);
+  const running = useMemo(() => runningClaimIds(results).size > 0, [results]);
 
   const stale = useMemo(
     () =>
@@ -41,51 +21,18 @@ export function ClaimBar({ corpusId }: { corpusId: string }) {
         return (
           stat !== undefined &&
           (stat.testedText.trim() !== claim.text.trim() ||
-            stat.matchSignature !==
-              matchSignature({ nodes: storeNodes, groups, assessments }, stat.argumentIds))
+            stat.matchSignature !== matchSignature(workspace, stat.argumentIds))
         );
       }),
-    [claims, stats, storeNodes, groups, assessments],
+    [claims, stats, workspace],
   );
 
-  function testClaim(id: string, text: string) {
-    requestOperation({
-      corpusId,
-      operationType: "evidence",
-      label: "Find evidence",
-      argumentIds: [],
-      authoredClaims: [{ id, text }],
-      pillIds: [id],
-      materializeChain: true,
-    });
-  }
-
-  function compareAll() {
-    if (claims.length < 2) return;
-    requestOperation({
-      corpusId,
-      operationType: "weigh",
-      label: "Weigh claims",
-      argumentIds: [],
-      authoredClaims: claims.map((claim) => ({ id: claim.id, text: claim.text })),
-      pillIds: claims.map((claim) => claim.id),
-      materializeChain: true,
-    });
-  }
+  const compareAll = () => requestOperation(corpusId, weighRequest(claims));
 
   function retestStale() {
-    if (
-      retestOperation(
-        stale.map((c) => c.id),
-        stats,
-        storeResults,
-        claims.length,
-      ) === "weigh"
-    ) {
-      compareAll();
-      return;
-    }
-    for (const claim of stale) testClaim(claim.id, claim.text);
+    const staleIds = stale.map((c) => c.id);
+    if (retestOperation(staleIds, stats, results, claims.length) === "weigh") compareAll();
+    else for (const claim of stale) requestOperation(corpusId, evidenceRequest(claim));
   }
 
   if (stale.length === 0 && claims.length < 2) return null;

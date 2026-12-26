@@ -8,7 +8,7 @@ async function errorMessage(res: Response): Promise<string> {
   return `${res.status} ${res.statusText}`;
 }
 
-async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
+export async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, init);
   if (!res.ok) throw new Error(await errorMessage(res));
   return res;

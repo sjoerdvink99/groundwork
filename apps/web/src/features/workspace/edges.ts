@@ -11,7 +11,7 @@ import { pieceKey } from "@/lib/evidence";
 
 export type WorkspaceEdgeKind = "structural" | "stance" | "provenance" | "authored";
 
-export interface WorkspaceEdgeData extends Record<string, unknown> {
+interface WorkspaceEdgeData extends Record<string, unknown> {
   kind: WorkspaceEdgeKind;
   label: string;
   legendLabel: string;

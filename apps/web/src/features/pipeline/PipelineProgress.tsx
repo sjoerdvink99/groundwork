@@ -142,7 +142,7 @@ export function PipelineProgress({ run, documents, documentCount }: Props) {
 
           {stalled ? (
             <p className="text-[10px] leading-snug text-muted-foreground">
-              No progress reported for a while. The worker may have stopped — check that
+              No progress reported for a while. The worker may have stopped. Check that
               <span className="font-mono"> make dev-worker </span>
               is running, then extract again.
             </p>

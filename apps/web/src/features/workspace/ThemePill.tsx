@@ -1,9 +1,10 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { type Node, type NodeProps } from "@xyflow/react";
-import { Group, Loader2, Sparkles, X } from "lucide-react";
+import { Group, Loader2, Sparkles } from "lucide-react";
 import type { SubstrateSpace } from "@/lib/types";
 import { useSelectionStore } from "@/stores/selection-store";
 import { ConnectHandles } from "./ConnectHandles";
+import { FloatingMenuButton, NodeActions } from "./NodeActions";
 import { StanceCounts } from "./glyphs";
 import { gist, useZoomTier } from "./zoom-tier";
 
@@ -16,7 +17,7 @@ const SPACE_LABELS: Record<SubstrateSpace, string> = {
   qualifiers: "Qualifier & Rebuttal Space",
 };
 
-export interface ThemePillData extends Record<string, unknown> {
+interface ThemePillData extends Record<string, unknown> {
   groupId: string;
   label: string;
   space: SubstrateSpace;
@@ -74,6 +75,7 @@ function ThemePillComponent({ data, selected }: NodeProps<ThemeFlowNode>) {
         style={{ backgroundColor: THEME_COLOR }}
       />
       <ConnectHandles color={THEME_COLOR} />
+      {tier === "min" && <FloatingMenuButton />}
 
       {tier === "min" ? (
         <div className="px-3 py-2">
@@ -109,16 +111,10 @@ function ThemePillComponent({ data, selected }: NodeProps<ThemeFlowNode>) {
             <span className="text-[9px] tabular-nums text-muted-foreground/60">
               {data.memberCount} · {SPACE_LABELS[data.space]}
             </span>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                data.onRemove(data.groupId);
-              }}
-              className="nodrag ml-auto rounded p-0.5 text-muted-foreground/50 opacity-0 transition-all hover:bg-accent hover:text-foreground group-hover:opacity-100"
-              title="Remove theme from canvas (the theme itself stays in the spaces)"
-            >
-              <X size={11} />
-            </button>
+            <NodeActions
+              removeTitle="Remove theme from canvas (the theme itself stays in the spaces)"
+              onRemove={() => data.onRemove(data.groupId)}
+            />
           </div>
 
           <button

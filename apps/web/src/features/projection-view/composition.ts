@@ -1,7 +1,7 @@
 import type { ToulminComponentType } from "@/lib/types";
 import type { ProjectedNode } from "./types";
 
-export interface FacetRow {
+interface FacetRow {
   key: string;
   label: string;
   count: number;
@@ -29,7 +29,7 @@ interface Facet {
   type: ToulminComponentType;
 }
 
-export function facetOf(panelId: string, n: ProjectedNode): Facet {
+function facetOf(panelId: string, n: ProjectedNode): Facet {
   switch (panelId) {
     case "claims": {
       const t = n.claimType ?? "unspecified";

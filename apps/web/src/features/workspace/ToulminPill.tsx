@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef } from "react";
 import { type NodeProps, type Node } from "@xyflow/react";
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { KindMark } from "@/components/KindMark";
 import type { ToulminComponentType } from "@/lib/types";
 import type { Assessment, WorkspaceNodeOrigin } from "@/stores/workspace-store";
@@ -8,6 +8,7 @@ import { useSelectionStore } from "@/stores/selection-store";
 import { useLensStore, type LensStance } from "@/stores/lens-store";
 import { ASSESSMENT_STYLES } from "./assessments";
 import { ConnectHandles } from "./ConnectHandles";
+import { FloatingMenuButton, NodeActions } from "./NodeActions";
 import { GlyphToken, StanceChip } from "./glyphs";
 import { gist, useCounterScale, useZoomTier } from "./zoom-tier";
 
@@ -30,7 +31,7 @@ const LENS_TINTS: Record<LensStance, string> = {
   mixed: "var(--color-warrant)",
 };
 
-export interface ToulminPillData extends Record<string, unknown> {
+interface ToulminPillData extends Record<string, unknown> {
   componentId: string;
   argumentId: string;
   componentType: ToulminComponentType;
@@ -94,7 +95,7 @@ function ExpandStructureButton({
         onExpand(id);
       }}
       className="nodrag inline-flex items-center gap-0.5 rounded px-1 py-px text-[9px] font-medium text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
-      title={`Show argument structure — place its ${expandable} other component${expandable === 1 ? "" : "s"} on the canvas`}
+      title={`Show argument structure. Places the ${expandable} other component${expandable === 1 ? "" : "s"} of this argument on the canvas`}
     >
       <Plus size={8} />
       {expandable} more
@@ -198,6 +199,7 @@ function ToulminPillComponent({ id, data, selected }: NodeProps<ToulminPillNode>
       }}
     >
       <ConnectHandles color={color} />
+      {(tier === "overview" || tier === "min") && <FloatingMenuButton />}
       {tier === "overview" ? (
         <div className="relative flex flex-col items-center">
           <GlyphToken
@@ -276,16 +278,7 @@ function ToulminPillComponent({ id, data, selected }: NodeProps<ToulminPillNode>
             )}
             {data.assessment && <AssessmentBadge assessment={data.assessment} size={11} />}
             {lensStance && <StanceChip stance={lensStance} />}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                data.onRemove(id);
-              }}
-              className="ml-auto rounded p-0.5 text-muted-foreground/50 opacity-0 transition-all hover:bg-accent hover:text-foreground group-hover:opacity-100"
-              title="Remove from workspace"
-            >
-              <X size={11} />
-            </button>
+            <NodeActions removeTitle="Remove from workspace" onRemove={() => data.onRemove(id)} />
           </div>
           <p
             className="line-clamp-3 leading-snug text-foreground/90"

@@ -25,50 +25,19 @@ const GRAPH = [
 ];
 
 describe("selectGatherComponents", () => {
-  it("keeps only matched arguments and requested kinds", () => {
-    const picked = selectGatherComponents(
-      GRAPH,
-      { argumentIds: ["a1", "a2"], kinds: ["grounds"], count: null },
-      new Set(),
-    );
-    expect(picked.map((c) => c.componentId)).toEqual(["g1", "g2"]);
-    expect(picked.every((c) => c.componentType === "grounds")).toBe(true);
+  const select = (ranked: string[], count: number | null, present: string[] = []) =>
+    selectGatherComponents(GRAPH, ranked, count, new Set(present)).map((c) => c.componentId);
+
+  it("keeps the order the search returned", () => {
+    expect(select(["g3", "g1", "w2"], null)).toEqual(["g3", "g1", "w2"]);
   });
 
-  it("treats an empty kind filter as every kind", () => {
-    const picked = selectGatherComponents(
-      GRAPH,
-      { argumentIds: ["a2"], kinds: [], count: null },
-      new Set(),
-    );
-    expect(picked.map((c) => c.componentId)).toEqual(["g2", "w2"]);
+  it("fills the requested count with components that are not on the canvas yet", () => {
+    expect(select(["g1", "g2", "g3"], 1, ["g1"])).toEqual(["g2"]);
   });
 
-  it("orders by retrieval rank, not graph order", () => {
-    const picked = selectGatherComponents(
-      GRAPH,
-      { argumentIds: ["a3", "a1"], kinds: ["grounds"], count: null },
-      new Set(),
-    );
-    expect(picked.map((c) => c.componentId)).toEqual(["g3", "g1"]);
-  });
-
-  it("skips components already on the canvas and respects the requested count", () => {
-    const picked = selectGatherComponents(
-      GRAPH,
-      { argumentIds: ["a1", "a2", "a3"], kinds: ["grounds"], count: 1 },
-      new Set(["g1"]),
-    );
-    expect(picked.map((c) => c.componentId)).toEqual(["g2"]);
-  });
-
-  it("takes the single best-ranked match when the analyst asked for one", () => {
-    const picked = selectGatherComponents(
-      GRAPH,
-      { argumentIds: ["a2", "a1", "a3"], kinds: ["grounds"], count: 1 },
-      new Set(),
-    );
-    expect(picked.map((c) => c.componentId)).toEqual(["g2"]);
+  it("ignores ids the graph does not hold", () => {
+    expect(select(["gone", "c1"], null)).toEqual(["c1"]);
   });
 });
 

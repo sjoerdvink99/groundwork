@@ -6,6 +6,7 @@ import type {
   WeighPayload,
 } from "@/lib/types";
 import type { WorkspaceNodeInput } from "@/stores/workspace-store";
+import { PILL_ROW_STEP } from "./layout";
 
 export const CHAIN_SUPPORT_LIMIT = 5;
 export const CHAIN_OPPOSE_LIMIT = 4;
@@ -15,7 +16,6 @@ export const CLAIM_ROW_GAP = 300;
 export const FIRST_CLAIM_Y = 460;
 
 const CHAIN_COLUMN_OFFSET_X = -330;
-const CHAIN_ROW_HEIGHT = 112;
 const CHAIN_STANCE_GAP = 40;
 const COLUMN_TOLERANCE = 8;
 
@@ -23,7 +23,7 @@ function byConfidence(a: EvidencePiece, b: EvidencePiece): number {
   return b.confidence - a.confidence;
 }
 
-export interface ChainSelection {
+interface ChainSelection {
   supporting: EvidencePiece[];
   opposing: EvidencePiece[];
 }
@@ -45,7 +45,7 @@ export function selectChainPieces(
   };
 }
 
-export interface ComponentResolution {
+interface ComponentResolution {
   componentId: string;
   componentType: ToulminComponentType;
   text: string;
@@ -71,7 +71,7 @@ export function buildComponentResolver(
   };
 }
 
-export interface ExistingNode {
+interface ExistingNode {
   componentId: string;
   x: number;
   y: number;
@@ -113,9 +113,8 @@ export function buildChainInputs(
     .filter((n) => Math.abs(n.x - columnX) <= COLUMN_TOLERANCE)
     .reduce<number | null>((acc, n) => (acc === null || n.y > acc ? n.y : acc), null);
 
-  const totalHeight = (rows - 1) * CHAIN_ROW_HEIGHT + gap;
-  const startY =
-    columnBottom === null ? anchor.y - totalHeight / 2 : columnBottom + CHAIN_ROW_HEIGHT;
+  const totalHeight = (rows - 1) * PILL_ROW_STEP + gap;
+  const startY = columnBottom === null ? anchor.y - totalHeight / 2 : columnBottom + PILL_ROW_STEP;
 
   const inputs: WorkspaceNodeInput[] = [];
   let row = 0;
@@ -128,7 +127,7 @@ export function buildChainInputs(
       origin: r.origin,
       rationale: r.piece.rationale || undefined,
       x: columnX,
-      y: startY + row * CHAIN_ROW_HEIGHT + offset,
+      y: startY + row * PILL_ROW_STEP + offset,
     });
     row += 1;
   };

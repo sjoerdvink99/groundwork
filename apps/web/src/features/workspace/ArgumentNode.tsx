@@ -5,6 +5,7 @@ import { MARK_INK } from "@/lib/shapes";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useLensStore, type LensStance } from "@/stores/lens-store";
 import { ConnectHandles } from "./ConnectHandles";
+import { FloatingMenuButton } from "./NodeActions";
 import { StanceChip } from "./glyphs";
 import { donutSegments, type CompositionEntry } from "./collapse";
 import { gist, useCounterScale, useZoomTier } from "./zoom-tier";
@@ -19,7 +20,7 @@ const RING_GAP = 5;
 const CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const GLYPH_MAX_SCALE = 1.9;
 
-export interface ArgumentNodeData extends Record<string, unknown> {
+interface ArgumentNodeData extends Record<string, unknown> {
   argumentId: string;
   claimText: string;
   composition: CompositionEntry[];
@@ -115,7 +116,7 @@ function ArgumentNodeComponent({ id, data, selected }: NodeProps<ArgumentFlowNod
       onMouseLeave={handleMouseLeave}
       className="gw-pop-in group relative"
       style={{ width: SIZE, height: SIZE }}
-      title={`Collapsed argument — ${summary}${data.sharedCount > 0 ? ` · ${data.sharedCount} shared with other arguments` : ""} · double-click to expand`}
+      title={`Collapsed argument · ${summary}${data.sharedCount > 0 ? ` · ${data.sharedCount} shared with other arguments` : ""} · double-click to expand`}
     >
       <div
         className="absolute inset-0 origin-center transition-transform duration-200"
@@ -171,6 +172,7 @@ function ArgumentNodeComponent({ id, data, selected }: NodeProps<ArgumentFlowNod
       >
         <Expand size={10} />
       </button>
+      <FloatingMenuButton />
 
       <div
         className="origin-top pointer-events-none absolute left-1/2 w-[176px] pt-1.5 text-center transition-transform duration-200"

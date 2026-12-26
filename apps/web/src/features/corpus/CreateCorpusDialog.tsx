@@ -10,7 +10,7 @@ interface Props {
 }
 
 function useCasePillLabel(context: CorpusContext | null) {
-  if (!context?.use_case) return "Optional — improves extraction quality";
+  if (!context?.use_case) return "Optional. Improves extraction quality.";
   return context.use_case.charAt(0).toUpperCase() + context.use_case.slice(1);
 }
 

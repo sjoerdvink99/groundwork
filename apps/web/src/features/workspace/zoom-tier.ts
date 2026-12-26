@@ -1,7 +1,7 @@
 import { useStore } from "@xyflow/react";
 import { useUIStore, type ZoomDensity } from "@/stores/ui-store";
 
-export type ZoomTier = "full" | "mid" | "min" | "overview";
+type ZoomTier = "full" | "mid" | "min" | "overview";
 
 const MID_BELOW = 0.8;
 const MIN_BELOW = 0.55;

@@ -28,7 +28,7 @@ import {
 import { AxisTicks } from "./AxisTicks";
 import { ColorLegend } from "./ColorLegend";
 import { CrossHoverMarker } from "./CrossHoverMarker";
-import { drawPanel, LENS_COLORS } from "./draw-panel";
+import { drawPanel } from "./draw-panel";
 import {
   HULL_LABEL_DISSOLVE_GAP,
   HULL_LABEL_HIT_HEIGHT,
@@ -781,41 +781,20 @@ export function ProjectionPanel({
     };
   })();
 
-  const lensCounts = useMemo(() => {
-    if (!lensStances) return null;
-    const support = new Set<string>();
-    const attack = new Set<string>();
-    for (const n of nodes) {
-      const stance = lensStances[n.argumentId];
-      if (!stance) continue;
-      if (stance === "support" || stance === "mixed") support.add(n.argumentId);
-      if (stance === "attack" || stance === "mixed") attack.add(n.argumentId);
-    }
-    return { support: support.size, attack: attack.size };
-  }, [lensStances, nodes]);
-
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-card">
       <span
-        className={`pointer-events-none absolute left-3 z-10 inline-flex items-center gap-1.5 ${PANEL_TITLE_CLASS} ${config.labelPosition === "bottom" ? "bottom-2" : "top-2"}`}
+        className={`pointer-events-none absolute left-3 z-10 ${colorScale?.legend.length ? "right-28" : "right-9"} flex items-center gap-1.5 ${PANEL_TITLE_CLASS} ${config.labelPosition === "bottom" ? "bottom-2" : "top-2"}`}
       >
-        <span className="inline-flex items-center gap-1 text-foreground/70">
+        <span className="inline-flex shrink-0 items-center gap-1 text-foreground/70">
           {config.componentTypes.map((type) => (
             <KindMark key={type} type={type} size={15} letter />
           ))}
         </span>
-        {config.label}
-        {lensCounts ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-px text-[8px] tabular-nums">
-            <span style={{ color: LENS_COLORS.support }} className="font-semibold">
-              {lensCounts.support} support
-            </span>
-            <span className="text-muted-foreground/50">·</span>
-            <span style={{ color: LENS_COLORS.attack }} className="font-semibold">
-              {lensCounts.attack} oppose
-            </span>
-          </span>
-        ) : (
+        <span className="min-w-0 truncate" title={config.label}>
+          {config.label}
+        </span>
+        {!lensStances && (
           <PanelCompositionPill
             labelPosition={config.labelPosition === "bottom" ? "bottom" : "top"}
             composition={composition}
@@ -943,7 +922,7 @@ export function ProjectionPanel({
       {lostInSpace && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="gw-fade-in rounded-full border border-border bg-card/90 px-2.5 py-1 text-[9px] font-medium text-muted-foreground shadow-sm">
-            No points in view — double-click to reset
+            No points in view. Double-click to reset.
           </span>
         </div>
       )}

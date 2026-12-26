@@ -5,7 +5,7 @@ export interface BalanceCenter {
   halfHeight: number;
 }
 
-export type BalanceZone = "support" | "oppose" | "neutral";
+type BalanceZone = "support" | "oppose" | "neutral";
 
 export interface BalanceHit {
   claimId: string;

@@ -9,7 +9,7 @@ import {
 } from "@/lib/shapes";
 import type { ToulminComponentType } from "@/lib/types";
 
-export type KindMarkVariant = "solid" | "outline" | "ghost";
+type KindMarkVariant = "solid" | "outline" | "ghost";
 
 const LETTER_BASE_SHIFT = 0.1;
 
@@ -44,7 +44,7 @@ export function KindMark({
   const ink = color ?? MARK_INK;
   const inset = variant === "solid" ? 0 : strokeWidth / 2;
   const d = markPath(shape, size / 2, size / 2, markRadius(size - inset * 2));
-  const label = title ?? `${type} — ${SHAPE_NAMES[shape]}`;
+  const label = title ?? `${type} (${SHAPE_NAMES[shape]})`;
   const shapeRadius = (size - inset * 2) / 2;
   const letterY = size / 2 + apexShift(shape) * shapeRadius;
 

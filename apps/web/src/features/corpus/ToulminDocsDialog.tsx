@@ -34,7 +34,7 @@ const TOULMIN_COMPONENTS: {
     key: "backing",
     label: "Backing",
     definition:
-      "Further support for the warrant itself — explaining why the inferential principle should be trusted.",
+      "Support for the warrant itself. It explains why the rule behind the inference can be trusted.",
     example:
       '"This generalisation principle is grounded in decades of epidemiological methodology and peer review."',
   },

@@ -6,7 +6,7 @@ export interface Viewport {
   height: number;
 }
 
-export interface TooltipPosition {
+interface TooltipPosition {
   left: number;
   top: number;
 }

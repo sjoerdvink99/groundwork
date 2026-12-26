@@ -20,7 +20,7 @@ import { SourceReader } from "./SourceReader";
 
 interface Props {
   corpusId: string | null;
-  onCollapse?: () => void;
+  onCollapse: () => void;
 }
 
 export function SourcesPanel({ corpusId, onCollapse }: Props) {
@@ -96,7 +96,7 @@ export function SourcesPanel({ corpusId, onCollapse }: Props) {
           {corpusId && (
             <button
               onClick={() => setSettingsOpen(true)}
-              title="Extraction focus — tell the extractor what matters to you"
+              title="Tell the extractor what matters to you"
               className="relative flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <Crosshair size={13} />
@@ -105,15 +105,14 @@ export function SourcesPanel({ corpusId, onCollapse }: Props) {
               )}
             </button>
           )}
-          {onCollapse && (
-            <button
-              onClick={onCollapse}
-              title="Collapse sources panel"
-              className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <PanelLeftClose size={13} />
-            </button>
-          )}
+          <button
+            onClick={onCollapse}
+            title="Collapse sources panel"
+            aria-label="Collapse sources panel"
+            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <PanelLeftClose size={13} />
+          </button>
         </div>
       </div>
 

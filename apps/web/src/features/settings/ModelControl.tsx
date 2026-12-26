@@ -27,7 +27,7 @@ export function ModelControl({ slot, buttonClass, align = "left", estimateCorpus
 
   const status = session?.[slot];
   const title = TITLES[slot];
-  const label = status ? `${title} — ${status.model}` : title;
+  const label = status ? `${title}: ${status.model}` : title;
 
   return (
     <>

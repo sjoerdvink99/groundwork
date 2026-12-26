@@ -2,29 +2,31 @@ import uuid
 from types import SimpleNamespace
 from typing import cast
 
-import groundwork.agents.hypothesis as hypothesis
+import groundwork.agents.operations.retrieval as retrieval
 from groundwork.agents.context import AuthoredClaimInput, OperationContext, SemanticGroupInput
 from groundwork.agents.handles import build_handle_table
-from groundwork.agents.hypothesis import (
+from groundwork.agents.operations.grounding import (
     ScoredHypothesis,
     _contested_handles,
     _hypothesis_summary,
-    _impact_pieces,
-    _organization_block,
-    _retrieve_evidence,
+    _judged_pieces,
     _score_hypothesis,
     _sorted_pieces,
-    _tagged_candidates,
-    _theme_by_argument,
-    _theme_contributions,
     _weigh_context,
+)
+from groundwork.agents.operations.retrieval import retrieve_evidence
+from groundwork.agents.operations.themes import (
+    organization_block,
+    tagged_candidates,
+    theme_by_argument,
+    theme_contributions,
 )
 from groundwork.agents.stance import StanceJudgment
 from groundwork.domain.search import ComponentHit
-from groundwork.repositories.embedding import EmbeddingRepository
 from groundwork.repositories.models import ArgumentModel
 from groundwork_shared.enums import Stance
-from sqlalchemy.ext.asyncio import AsyncSession
+
+from tests.support import operation_context
 
 
 def _model(**kwargs: object) -> ArgumentModel:
@@ -172,7 +174,7 @@ def test_impact_pieces_carry_stance_and_order_by_confidence():
         _judgment(Stance.NEUTRAL, confidence=0.0),
     ]
 
-    pieces = _impact_pieces([_claim_of(a) for a in args], judgments, table)
+    pieces = _judged_pieces([_claim_of(a) for a in args], judgments, table)
 
     assert [p["stance"] for p in pieces] == ["support", "attack", "neutral"]
     assert _sorted_pieces(pieces, "support")[0]["handle"] == "A1.C"
@@ -180,10 +182,7 @@ def test_impact_pieces_carry_stance_and_order_by_confidence():
 
 
 def _ctx(groups: list[SemanticGroupInput]) -> OperationContext:
-    return cast(
-        OperationContext,
-        SimpleNamespace(semantic_groups=groups, grouped_argument_ids=lambda: []),
-    )
+    return operation_context(semantic_groups=groups)
 
 
 def test_organization_block_counts_only_retrieved_group_members():
@@ -192,19 +191,19 @@ def test_organization_block_counts_only_retrieved_group_members():
         SemanticGroupInput(label="Deterrence", argument_ids=[present.id, absent.id]),
         SemanticGroupInput(label="Empty theme", argument_ids=[absent.id]),
     ]
-    block = _organization_block([present], _ctx(groups))
+    block = organization_block([present], _ctx(groups))
     assert block == '- "Deterrence" (1 candidate)'
 
 
 def test_organization_block_is_absent_without_groups():
-    assert _organization_block([_argument("a")], _ctx([])) is None
+    assert organization_block([_argument("a")], _ctx([])) is None
 
 
 def test_candidates_are_tagged_with_their_theme():
     grouped, ungrouped = _argument("grouped claim"), _argument("loose claim")
     ctx = _ctx([SemanticGroupInput(label="Deterrence", argument_ids=[grouped.id])])
-    candidates = _tagged_candidates(
-        [_claim_of(grouped), _claim_of(ungrouped)], _theme_by_argument(ctx)
+    candidates = tagged_candidates(
+        [_claim_of(grouped), _claim_of(ungrouped)], theme_by_argument(ctx)
     )
     assert candidates == [
         "[Deterrence] (claim) grouped claim",
@@ -220,20 +219,16 @@ def test_an_argument_takes_the_label_of_its_first_group():
             SemanticGroupInput(label="Second", argument_ids=[arg.id]),
         ]
     )
-    assert _theme_by_argument(ctx)[arg.id] == "First"
+    assert theme_by_argument(ctx)[arg.id] == "First"
 
 
 def test_grouped_argument_ids_are_deduplicated_in_order():
     a, b = uuid.uuid4(), uuid.uuid4()
-    ctx = OperationContext(
-        corpus_id=uuid.uuid4(),
-        session=cast(AsyncSession, None),
-        embedding_repo=cast(EmbeddingRepository, None),
-        selected_argument_ids=[],
+    ctx = operation_context(
         semantic_groups=[
             SemanticGroupInput(label="One", argument_ids=[a, b]),
             SemanticGroupInput(label="Two", argument_ids=[b, a]),
-        ],
+        ]
     )
     assert ctx.grouped_argument_ids() == [a, b]
 
@@ -243,7 +238,7 @@ def _piece(stance: str, theme: str | None) -> dict:
 
 
 def test_theme_contributions_count_stances_per_theme():
-    rows = _theme_contributions(
+    rows = theme_contributions(
         [
             _piece("support", "Semiconductors"),
             _piece("support", "Semiconductors"),
@@ -262,11 +257,11 @@ def test_theme_contributions_count_stances_per_theme():
 
 
 def test_theme_contributions_ignores_untagged_evidence():
-    assert _theme_contributions([_piece("support", None)]) == []
+    assert theme_contributions([_piece("support", None)]) == []
 
 
 def test_theme_contributions_supports_impact_key_names():
-    rows = _theme_contributions([_piece("attack", "Cyber")], "strengthens", "weakens")
+    rows = theme_contributions([_piece("attack", "Cyber")], "strengthens", "weakens")
     assert rows[0]["weakens"] == 1
     assert rows[0]["strengthens"] == 0
 
@@ -289,7 +284,7 @@ def test_scored_hypothesis_tags_each_piece_with_its_theme():
 
 def test_impact_pieces_carry_their_theme():
     arg = _argument("claim")
-    pieces = _impact_pieces(
+    pieces = _judged_pieces(
         [_claim_of(arg)], [_judgment(Stance.SUPPORT)], build_handle_table([arg]), {arg.id: "Cyber"}
     )
     assert pieces[0]["theme"] == "Cyber"
@@ -406,27 +401,19 @@ async def test_retrieve_evidence_drops_restatements_of_the_hypothesis(monkeypatc
     async def fake_search(text, corpus_id, kinds, embedding_repo, search_repo, limit):
         return [_claim_of(restated), _grounds_of(restated), _grounds_of(elsewhere)]
 
-    async def fake_load(ids, ctx):
+    async def fake_load(ids, session):
         by_id = {restated.id: restated, elsewhere.id: elsewhere}
         return [by_id[i] for i in ids if i in by_id]
 
-    monkeypatch.setattr(hypothesis, "component_search", fake_search)
-    monkeypatch.setattr(hypothesis, "load_arguments", fake_load)
-    monkeypatch.setattr(hypothesis, "SearchRepository", lambda session: object())
+    monkeypatch.setattr(retrieval, "component_search", fake_search)
+    monkeypatch.setattr(retrieval, "load_arguments", fake_load)
+    monkeypatch.setattr(retrieval, "SearchRepository", lambda session: object())
 
-    ctx = cast(
-        OperationContext,
-        SimpleNamespace(
-            corpus_id=uuid.uuid4(),
-            session=None,
-            embedding_repo=object(),
-            selected_argument_ids=[],
-            semantic_groups=[SemanticGroupInput(label="theme", argument_ids=[restated.id])],
-            grouped_argument_ids=lambda: [restated.id],
-        ),
+    ctx = operation_context(
+        semantic_groups=[SemanticGroupInput(label="theme", argument_ids=[restated.id])]
     )
 
-    arguments, components = await _retrieve_evidence([hypothesis_text], ctx)
+    arguments, components = await retrieve_evidence([hypothesis_text], ctx)
 
     assert [c.text for c in components] == [bearing]
     assert [a.id for a in arguments] == [restated.id]
@@ -454,26 +441,71 @@ async def test_retrieve_evidence_reaches_a_document_the_ranking_buries(monkeypat
     async def fake_search(text, corpus_id, kinds, embedding_repo, search_repo, limit):
         return ranked
 
-    async def fake_load(ids, ctx):
+    async def fake_load(ids, session):
         by_id = {arg.id: arg for arg in [*majority, trial]}
         return [by_id[i] for i in ids if i in by_id]
 
-    monkeypatch.setattr(hypothesis, "component_search", fake_search)
-    monkeypatch.setattr(hypothesis, "load_arguments", fake_load)
-    monkeypatch.setattr(hypothesis, "SearchRepository", lambda session: object())
+    monkeypatch.setattr(retrieval, "component_search", fake_search)
+    monkeypatch.setattr(retrieval, "load_arguments", fake_load)
+    monkeypatch.setattr(retrieval, "SearchRepository", lambda session: object())
 
-    ctx = cast(
-        OperationContext,
-        SimpleNamespace(
-            corpus_id=uuid.uuid4(),
-            session=None,
-            embedding_repo=object(),
-            selected_argument_ids=[],
-            semantic_groups=[],
-            grouped_argument_ids=lambda: [],
-        ),
-    )
+    ctx = operation_context(semantic_groups=[])
 
-    _, components = await _retrieve_evidence([hypothesis_text], ctx)
+    _, components = await retrieve_evidence([hypothesis_text], ctx)
 
     assert trial.claims[0].id in {c.component_id for c in components}
+
+
+async def test_weighed_claims_share_the_pool_evenly(monkeypatch):
+    def evidence_for(claim: str) -> list[ArgumentModel]:
+        return [
+            _argument(f"{claim} is discussed at length in source number {i} of the corpus")
+            for i in range(30)
+        ]
+
+    evidence = {"first": evidence_for("first"), "second": evidence_for("second")}
+
+    async def fake_search(text, corpus_id, kinds, embedding_repo, search_repo, limit):
+        return [_claim_of(argument) for argument in evidence[text]]
+
+    async def fake_load(ids, session):
+        by_id = {argument.id: argument for found in evidence.values() for argument in found}
+        return [by_id[i] for i in ids]
+
+    monkeypatch.setattr(retrieval, "component_search", fake_search)
+    monkeypatch.setattr(retrieval, "load_arguments", fake_load)
+
+    _, components = await retrieve_evidence(["first", "second"], operation_context())
+
+    drawn = [component.text.split()[0] for component in components]
+    assert drawn.count("first") == drawn.count("second") == 12
+
+
+def test_an_unjudged_component_stays_out_of_the_tally():
+    args = [_argument("supports"), _argument("skipped by the model")]
+    scored = _score_hypothesis(
+        AuthoredClaimInput(id="H1", text="h"),
+        "C1",
+        [_claim_of(a) for a in args],
+        [_judgment(Stance.SUPPORT), None],
+        build_handle_table(args),
+    )
+    assert (scored.support_count, scored.attack_count, scored.neutral_count) == (1, 0, 0)
+    assert len(scored.pieces) == 1
+
+
+def test_weigh_context_shows_how_each_piece_bears_on_each_claim():
+    args = [_argument("the shared finding")]
+    table = build_handle_table(args)
+    scored = [
+        _score_hypothesis(
+            AuthoredClaimInput(id=label, text=label),
+            label,
+            [_claim_of(args[0])],
+            [_judgment(stance)],
+            table,
+        )
+        for label, stance in (("C1", Stance.SUPPORT), ("C2", Stance.ATTACK))
+    ]
+    context = _weigh_context(scored, table)
+    assert "A1.C (claim): the shared finding [C1 support, C2 attack]" in context

@@ -1,22 +1,19 @@
 import type { ToulminComponentType } from "./types";
 
-export const OPERATION_TYPES = [
-  "summarize",
-  "trace",
-  "compare",
-  "gap",
-  "stability",
-  "weakness",
-  "rebuttal",
-  "complete",
-  "claim",
-  "evidence",
-  "weigh",
-  "impact",
-  "inquire",
-] as const;
-
-export type OperationType = (typeof OPERATION_TYPES)[number];
+export type OperationType =
+  | "summarize"
+  | "trace"
+  | "compare"
+  | "gap"
+  | "stability"
+  | "weakness"
+  | "rebuttal"
+  | "complete"
+  | "claim"
+  | "evidence"
+  | "weigh"
+  | "impact"
+  | "inquire";
 
 export interface OperationDef {
   readonly type: OperationType;

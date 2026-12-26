@@ -21,7 +21,7 @@ function SpineSegment({ segment, color, active, dimmed, onJump }: SegmentProps) 
       {...hoverProps}
       onClick={() => onJump(segment.argumentId)}
       aria-label="Jump to passage"
-      title={`Passage at ${Math.round(segment.offset * 100)}% through the document — click to jump`}
+      title={`Passage at ${Math.round(segment.offset * 100)}% through the document. Click to jump.`}
       className="absolute inset-y-0 rounded-[1px] transition-opacity"
       style={{
         left: `${segment.offset * 100}%`,
@@ -45,7 +45,7 @@ function summary(coverage: DocumentCoverage): string {
 }
 
 const SCALE_HINT =
-  "Positions run from the start of the document to the end of the last extracted passage — the document itself may continue past it.";
+  "Positions run from the start of the document to the end of the last extracted passage. The document itself may continue past it.";
 
 interface Props {
   corpusId: string;

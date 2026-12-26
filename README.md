@@ -4,72 +4,81 @@
 [![Python](https://img.shields.io/badge/python-3.12-blue.svg)](https://python.org)
 [![TypeScript](https://img.shields.io/badge/typescript-5.6-blue.svg)](https://typescriptlang.org)
 
-Groundwork is a visual analytics system for exploring Toulmin argumentation structures in document corpora. It extracts six argument components — Claim, Grounds, Warrant, Backing, Qualifier, and Rebuttal — from scientific and policy texts, stores them as a relational argument graph, and exposes them through coordinated views: semantic scatterplots of the argument space, a reasoning workbench where analysts author and test hypotheses against the corpus, and a source reader linking every component back to its passage. It targets three use cases: intelligence analysis, scientific review, and policy analysis.
+# Groundwork
 
----
+Groundwork helps people reason over a set of documents together with a language model. There is no
+chat window. You and the model work on the same argument graph.
 
-## Architecture
+The graph follows Toulmin's model of argument. Groundwork reads your documents and extracts claims,
+grounds, warrants, backing, qualifiers, and rebuttals. You then write your own claims, find the
+evidence for and against them, and correct the model where it is wrong. Every component links back to
+the passage it came from.
 
-| Layer    | Technology                                                     |
-| -------- | -------------------------------------------------------------- |
-| Frontend | React 19, TypeScript, Vite, TanStack Router, TanStack Query    |
-| State    | Zustand, immer                                                 |
-| Backend  | FastAPI, SQLAlchemy 2.0 async, Alembic                         |
-| Database | PostgreSQL 16                                                  |
-| Vectors  | Qdrant                                                         |
-| Queue    | Celery, Redis 7                                                |
-| Storage  | MinIO (S3 compatible)                                          |
-| LLM      | Llama 3.1 8B via Ollama (local), nomic-embed-text (embeddings) |
+## What you can do
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full picture.
+- **See the corpus.** Four maps place claims, evidence, warrants, and rebuttals by meaning.
+- **Test a claim.** Write a claim and Groundwork finds the evidence that supports or opposes it.
+- **Compare claims.** Weigh competing claims against the same evidence.
+- **Correct the model.** Change a judgment and the count updates at once. Every edit can be undone.
+- **Check the source.** Open any component in the document it came from.
+- **Export.** Save the result as a report that includes the steps you took.
 
----
+## Quick start
 
-## Setup
+You need [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral.sh/uv/),
+[Bun](https://bun.sh), and [Ollama](https://ollama.com).
 
 ```bash
-cp .env.example .env          # configure environment variables
-make infra                    # start PostgreSQL, Qdrant, Redis, MinIO
-make setup                    # install all dependencies (uv + bun)
-make db-migrate               # run Alembic migrations
-make dev                      # start API, worker, and web in parallel
+ollama pull llama3.1:8b
+ollama pull nomic-embed-text
+
+cp .env.example .env
+make setup
+make infra
+make corpus-load
+make dev
 ```
 
-Open `http://localhost:5173`. Create a project, upload documents, and run the pipeline to extract argument structures.
+Open `http://localhost:5173` and pick a corpus.
 
-### LLM configuration
+`make corpus-load` restores two example corpora, Immunology and Legal, so you can start without
+running an extraction. It replaces the local Groundwork database. To start with an empty database,
+run `make db-migrate` instead.
 
-By default Groundwork runs Llama 3.1 8B locally via Ollama (`OPENAI_BASE_URL=http://localhost:11434/v1`) with nomic-embed-text embeddings (768 dim). Any OpenAI-compatible endpoint works: point `OPENAI_BASE_URL` at it (vLLM, a remote GPU box, …). For hosted OpenAI, set `OPENAI_BASE_URL=` (empty), `OPENAI_API_KEY=sk-...`, `OPENAI_MODEL=gpt-4o`, `OPENAI_EMBEDDING_MODEL=text-embedding-3-small`, and `QDRANT_EMBEDDING_DIM=1536` in `.env`.
+The original files of the examples are not in this repository. Only a new extraction needs them.
 
-### Standalone extraction pipeline
+## Use your own documents
 
-The whole pipeline also runs as a single command, without the API or Celery — useful on a GPU machine:
+Create a project in the browser, upload PDF or DOCX files, and choose **Extract arguments**.
+
+You can also run the extraction from the command line, for example on a machine with a GPU.
 
 ```bash
 make pipeline ARGS="path/to/docs --name 'My corpus' --use-case science --focus 'what matters to you'"
 ```
 
-It ingests a directory of `.pdf/.docx/.txt/.md` files, creates the corpus, and runs every stage in-process, printing a component-count summary. Requires `make infra` and an LLM endpoint in the environment.
+Extraction makes many model calls. Six papers took about an hour and a half in our Immunology run.
 
----
+## Choose a model
 
-## Make targets
+Groundwork uses Llama 3.1 8B through Ollama by default. In the browser you can switch extraction and
+analysis to another local model or to OpenAI, each on its own. An API key you enter there stays in
+server memory and is never written to disk.
 
-```bash
-make infra          # start infrastructure
-make infra-down     # stop infrastructure
-make setup          # install dependencies
-make db-migrate     # run migrations
-make db-generate    # generate new migration (msg=...)
-make dev            # start all services
-make pipeline       # run the extraction pipeline on a directory (ARGS=...)
-make lint           # lint Python + TypeScript
-make format         # auto-format Python + TypeScript
-make typecheck      # pyright + tsc
-make test           # run all tests
-```
+To change the default, edit `.env`. Any endpoint that follows the OpenAI API works.
 
----
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [Architecture](docs/ARCHITECTURE.md) | The parts of the system and how they fit together |
+| [Workbench](docs/workbench.md) | The interface and how it behaves |
+| [Agent](docs/agent.md) | How the model is used and how its output is checked |
+| [Formalism](docs/formalism.md) | The graph grammar behind every edit |
+| [Ingestion pipeline](docs/ingestion-pipeline.md) | How documents become arguments |
+| [Corpora](corpora/README.md) | How to save, share, and load extracted corpora |
+| [Deployment](deployment/README.md) | How to run Groundwork on a server |
+| [Contributing](CONTRIBUTING.md) | How to work on the code |
 
 ## Citation
 
@@ -87,7 +96,6 @@ If you use Groundwork in your research, please cite [our paper](https://arxiv.or
 }
 ```
 
----
 
 ## License
 

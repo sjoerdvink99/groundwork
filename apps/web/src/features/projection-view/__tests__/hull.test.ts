@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  regionPath,
   convexHull,
   expandHull,
-  hullPath,
   hullRegion,
   hullTop,
   regionArea,
@@ -56,15 +56,20 @@ describe("expandHull", () => {
   });
 });
 
-describe("hullPath", () => {
+describe("the outline of a hull region", () => {
+  const outline = (points: { x: number; y: number }[], pad: number) => {
+    const region = hullRegion(points, pad);
+    return region ? regionPath(region) : "";
+  };
+
   it("draws a circle around a single point", () => {
-    const path = hullPath([{ x: 10, y: 10 }], 5);
+    const path = outline([{ x: 10, y: 10 }], 5);
     expect(path.startsWith("M 5 10 a 5 5")).toBe(true);
     expect(path.endsWith("Z")).toBe(true);
   });
 
   it("draws a capsule-ish circle for two points", () => {
-    const path = hullPath(
+    const path = outline(
       [
         { x: 0, y: 0 },
         { x: 10, y: 0 },
@@ -76,7 +81,7 @@ describe("hullPath", () => {
   });
 
   it("draws a closed quadratic blob for three or more points", () => {
-    const path = hullPath(
+    const path = outline(
       [
         { x: 0, y: 0 },
         { x: 10, y: 0 },
@@ -90,7 +95,7 @@ describe("hullPath", () => {
   });
 
   it("returns an empty path for no points", () => {
-    expect(hullPath([], 5)).toBe("");
+    expect(outline([], 5)).toBe("");
   });
 });
 

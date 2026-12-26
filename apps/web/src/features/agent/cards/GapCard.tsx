@@ -23,7 +23,7 @@ export function GapCard({
     return (
       <Card title="Detected Gaps">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
-          No structural gaps detected — the selected arguments carry a warrant and backing, with no
+          No structural gaps found. The selected arguments carry a warrant and backing, with no
           unaddressed rebuttals.
         </p>
       </Card>
@@ -31,8 +31,7 @@ export function GapCard({
   }
 
   function completeGap(argId: string) {
-    useWorkspaceStore.getState().requestOperation({
-      corpusId,
+    useWorkspaceStore.getState().requestOperation(corpusId, {
       operationType: "complete",
       label: "Complete argument",
       argumentIds: [argId],

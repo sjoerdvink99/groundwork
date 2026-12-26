@@ -1,5 +1,8 @@
 from groundwork.agents.command import coerce_directive
-from groundwork.agents.operations import coerce_claim_candidates, coerce_rebuttal_candidates
+from groundwork.agents.operations.generation import (
+    coerce_claim_candidates,
+    coerce_rebuttal_candidates,
+)
 from groundwork.agents.parsing import indexed_items, text_field
 
 

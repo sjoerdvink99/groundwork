@@ -118,7 +118,7 @@ export function ProviderEditor({ slot, status, defaultOpenaiModel, estimateCorpu
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={
-                  status.key_hint ? `Keeping ${status.key_hint} — type to replace` : "sk-…"
+                  status.key_hint ? `Keeping ${status.key_hint}. Type to replace it.` : "sk-…"
                 }
                 autoComplete="off"
                 autoCorrect="off"
@@ -173,8 +173,8 @@ export function ProviderEditor({ slot, status, defaultOpenaiModel, estimateCorpu
           <p className="flex gap-1.5 text-[10px] leading-relaxed text-muted-foreground">
             <ShieldCheck size={10} className="mt-0.5 shrink-0" />
             <span>
-              Held in server memory only — never written to disk, never readable from the browser.
-              Forgotten when you reset it, close the tab, go idle, or the API restarts.
+              Kept in server memory only. It is never written to disk, and the browser cannot read
+              it. Forgotten when you reset it, close the tab, go idle, or the API restarts.
             </span>
           </p>
         )}

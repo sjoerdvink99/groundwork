@@ -26,7 +26,7 @@ export function argumentComposition(nodes: WorkspaceNode[]): CompositionEntry[] 
   }));
 }
 
-export interface DonutSegment extends CompositionEntry {
+interface DonutSegment extends CompositionEntry {
   length: number;
   offset: number;
 }

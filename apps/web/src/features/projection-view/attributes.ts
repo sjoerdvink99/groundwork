@@ -16,7 +16,7 @@ export type AttrId =
   | "time"
   | "stance";
 
-export type AttrKind = "semantic" | "categorical" | "ordinal" | "temporal";
+type AttrKind = "semantic" | "categorical" | "ordinal" | "temporal";
 
 export type ColorChannel = AttrId | "none";
 
@@ -49,7 +49,7 @@ export interface AttributeDef {
   format?: (key: string, ctx: EncodeContext) => string;
 }
 
-export const AXIS_MARGIN = 0.06;
+const AXIS_MARGIN = 0.06;
 
 function cap(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -74,7 +74,7 @@ const STANCE_LABELS: Record<string, string> = {
   attack: "Opposing",
 };
 
-export const ATTRIBUTES: AttributeDef[] = [
+const ATTRIBUTES: AttributeDef[] = [
   {
     id: "semantic-x",
     label: "Semantic X",
@@ -199,7 +199,7 @@ export function availableAttributes(
   });
 }
 
-export interface AxisTick {
+interface AxisTick {
   pos: number;
   label: string;
 }
@@ -270,7 +270,7 @@ function rampColor(t: number): string {
   return `rgb(${ch(0)}, ${ch(1)}, ${ch(2)})`;
 }
 
-export interface LegendEntry {
+interface LegendEntry {
   key: string;
   label: string;
   color: string;

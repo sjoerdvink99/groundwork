@@ -185,7 +185,9 @@ grammar:
 lint:
 	uv run python scripts/gen_grammar_ts.py --check
 	uv run ruff check apps/ packages/ scripts/
+	uv run ruff format --check apps/ packages/ scripts/
 	bun --filter @groundwork/web lint
+	bun --filter @groundwork/web format:check
 
 format:
 	uv run ruff format apps/ packages/ scripts/

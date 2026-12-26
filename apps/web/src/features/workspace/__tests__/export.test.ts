@@ -82,8 +82,8 @@ describe("buildBrief", () => {
       labels: new Map([["h1", "C1"]]),
     });
 
-    expect(brief).toContain("# Analyst brief — IC Assessments");
-    expect(brief).toContain("### C1 — Iran has an active nuclear program");
+    expect(brief).toContain("# Analyst brief: IC Assessments");
+    expect(brief).toContain("### C1: Iran has an active nuclear program");
     expect(brief).toContain("**Leans supported — +2 / −1**");
     expect(brief).toContain("| Opposes | counter \\| evidence |");
   });
@@ -146,7 +146,7 @@ describe("buildBrief", () => {
       useCase: "intelligence",
     });
 
-    expect(brief).toContain("# Intelligence assessment — IC Assessments");
+    expect(brief).toContain("# Intelligence assessment: IC Assessments");
     expect(brief).toContain("## Key judgments");
     expect(brief).toContain("**Supported — +1 / −0**");
     expect(brief).toContain("analyst verdict: Confirmed");
@@ -171,7 +171,7 @@ describe("buildBrief", () => {
       ],
     });
 
-    expect(brief).toContain("## Appendix — derivation log");
+    expect(brief).toContain("## Appendix: derivation log");
     expect(brief).toContain("| Analyst | Authored a claim |");
     expect(brief).toContain("| AI | Ran Marshal evidence |");
     expect(brief).toContain("| Analyst | Overrode a stance to attack |");
@@ -227,7 +227,7 @@ describe("buildBrief", () => {
     });
 
     expect(brief).toContain("| rebuttal | Rejected | a rebuttal |");
-    expect(brief).toContain("### E1 — field report");
+    expect(brief).toContain("### E1: field report");
     expect(brief).toContain("Impact not yet traced.");
   });
 });

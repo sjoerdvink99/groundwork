@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { ArrowUp, Loader2, Sparkles, X } from "lucide-react";
+import { isTyping } from "@/lib/keyboard";
 import type { CommandResult } from "@/lib/types";
 import { useArgumentGraph } from "@/features/argument-graph/api";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -8,11 +9,14 @@ import { addComponents } from "./add";
 import { nextClaimPosition } from "./chain";
 import { runCommand } from "./command-api";
 import { gatherOutcome, selectGatherComponents } from "./command";
+import { authoredClaims } from "./requests";
 
 interface Exchange {
   reply: string;
   outcome: string | null;
 }
+
+export const COMMAND_INPUT_ID = "command-input";
 
 const LINE_HEIGHT = 18;
 const MAX_LINES = 6;
@@ -31,10 +35,7 @@ export function CommandBar({ corpusId }: { corpusId: string }) {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement;
-      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
-        return;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return;
       e.preventDefault();
       inputRef.current?.focus();
     }
@@ -74,12 +75,14 @@ export function CommandBar({ corpusId }: { corpusId: string }) {
         const present = new Set(workspaceNodes.map((n) => n.componentId));
         const components = selectGatherComponents(
           graph?.nodes ?? [],
-          { argumentIds: result.argument_ids, kinds: result.kinds, count: result.count },
+          result.component_ids,
+          result.count,
           present,
         );
         if (components.length === 0) {
           return {
-            reply: "Nothing new matched — the corpus may not cover it, or it is already here.",
+            reply:
+              "Nothing new matched. The corpus may not cover it, or it is already on the canvas.",
             outcome: null,
           };
         }
@@ -93,10 +96,8 @@ export function CommandBar({ corpusId }: { corpusId: string }) {
       }
       if (result.intent === "frame") {
         const ids = result.claims.map((text) => {
-          const claims = (useWorkspaceStore.getState().workspaces[corpusId]?.nodes ?? []).filter(
-            (n) => n.origin === "authored" && n.componentType === "claim",
-          );
-          return addAuthored(corpusId, "claim", text, nextClaimPosition(claims));
+          const nodes = useWorkspaceStore.getState().workspaces[corpusId]?.nodes ?? [];
+          return addAuthored(corpusId, "claim", text, nextClaimPosition(authoredClaims(nodes)));
         });
         focusNodes(ids);
         return {
@@ -105,8 +106,7 @@ export function CommandBar({ corpusId }: { corpusId: string }) {
         };
       }
       if (result.intent === "ask") {
-        useWorkspaceStore.getState().requestOperation({
-          corpusId,
+        useWorkspaceStore.getState().requestOperation(corpusId, {
           operationType: "inquire",
           label: "Ask",
           hint: result.question,
@@ -128,8 +128,9 @@ export function CommandBar({ corpusId }: { corpusId: string }) {
       const result = await runCommand(corpusId, utterance);
       setExchange(execute(result));
       setValue("");
-    } catch {
-      setExchange({ reply: "The workbench interpreter is unreachable.", outcome: null });
+    } catch (failure) {
+      const reply = failure instanceof Error ? failure.message : "The request failed.";
+      setExchange({ reply, outcome: null });
     } finally {
       setBusy(false);
     }
@@ -153,6 +154,8 @@ export function CommandBar({ corpusId }: { corpusId: string }) {
         />
         <textarea
           ref={inputRef}
+          id={COMMAND_INPUT_ID}
+          aria-label="Command"
           value={value}
           disabled={busy}
           rows={1}

@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SquarePlus } from "lucide-react";
-import { useReactFlow } from "@xyflow/react";
 import { KindMark } from "@/components/KindMark";
-import { useWorkspaceStore, type AuthoredKind } from "@/stores/workspace-store";
-import { nextClaimPosition } from "./chain";
+import type { AuthoredKind } from "@/stores/workspace-store";
 import { AUTHORED_KIND_DEFS } from "./authored-kinds";
+import { useAddAuthored } from "./useAddAuthored";
 
 interface Props {
   corpusId: string;
@@ -13,8 +12,7 @@ interface Props {
 }
 
 export function AddNodeMenu({ corpusId, buttonClass }: Props) {
-  const addAuthored = useWorkspaceStore((s) => s.addAuthored);
-  const { fitView } = useReactFlow();
+  const addAuthored = useAddAuthored(corpusId);
   const [anchor, setAnchor] = useState<{ left: number; bottom: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -49,18 +47,7 @@ export function AddNodeMenu({ corpusId, buttonClass }: Props) {
 
   function add(kind: AuthoredKind) {
     setAnchor(null);
-    const position =
-      kind === "claim"
-        ? nextClaimPosition(
-            (useWorkspaceStore.getState().workspaces[corpusId]?.nodes ?? []).filter(
-              (n) => n.origin === "authored" && n.componentType === "claim",
-            ),
-          )
-        : undefined;
-    const id = addAuthored(corpusId, kind, "", position);
-    window.setTimeout(() => {
-      fitView({ nodes: [{ id }], padding: 2.5, duration: 400 });
-    }, 80);
+    addAuthored(kind);
   }
 
   return (

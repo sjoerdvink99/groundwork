@@ -1,16 +1,14 @@
-import re
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from groundwork.agents.context import OperationContext
 from groundwork.repositories.models import ArgumentModel
 
 _PREVIEW_CHARS = 240
-_HANDLE_RE = re.compile(r"\[(A\d+(?:\.[A-Za-z]+\d*)?)\]")
 
 
 @dataclass(frozen=True)
@@ -69,10 +67,10 @@ def _preview(text: str) -> str:
     return cleaned[:_PREVIEW_CHARS]
 
 
-async def load_arguments(ids: list[UUID], ctx: OperationContext) -> list[ArgumentModel]:
+async def load_arguments(ids: list[UUID], session: AsyncSession) -> list[ArgumentModel]:
     if not ids:
         return []
-    result = await ctx.session.execute(
+    result = await session.execute(
         select(ArgumentModel)
         .where(ArgumentModel.id.in_(ids))
         .options(
@@ -141,14 +139,3 @@ def build_handle_table(arguments: list[ArgumentModel]) -> HandleTable:
 
     table.context_text = table.context_text.strip()
     return table
-
-
-def validate_handles(text: str, table: HandleTable) -> list[Handle]:
-    seen: set[str] = set()
-    cited: list[Handle] = []
-    for match in _HANDLE_RE.finditer(text):
-        handle = match.group(1).upper()
-        if handle in table.handles and handle not in seen:
-            seen.add(handle)
-            cited.append(table.handles[handle])
-    return cited

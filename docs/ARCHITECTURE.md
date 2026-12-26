@@ -1,178 +1,75 @@
 # Architecture
 
-This document describes the internal design of Groundwork: the decisions made, the trade-offs considered, and the rationale behind them. It complements the README (what the system does) and CLAUDE.md (how to develop in it).
-
----
-
-## System components
+## Overview
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│  Browser                                                            │
-│  React 19 · TanStack Router/Query · Zustand · Canvas 2D            │
-└───────────────────────────────┬─────────────────────────────────────┘
-                                │ HTTP / SSE
-┌───────────────────────────────▼─────────────────────────────────────┐
-│  apps/api  (FastAPI · SQLAlchemy 2.0 async · Alembic)               │
-│  routes → services → domain → repositories → infrastructure        │
-└──────────┬────────────────────────────────┬────────────────────────┘
-           │ Celery tasks (Redis broker)    │ SQL + vector queries
-┌──────────▼────────────┐    ┌─────────────▼──────────────────────────┐
-│  apps/worker          │    │  PostgreSQL 16   Qdrant   MinIO         │
-│  groundwork_worker      │    │  (argument graph)(vectors)(documents)   │
-└──────────────────────┘    └────────────────────────────────────────┘
+Browser            React, TanStack Router and Query, Zustand, React Flow, Canvas
+   |  HTTP and server-sent events
+API                FastAPI, SQLAlchemy, Alembic
+   |  Celery tasks through Redis
+Worker             Document parsing and extraction
+   |
+Stores             PostgreSQL for the graph, Qdrant for vectors, MinIO for files
 ```
 
-### Layer responsibilities
+| Folder | Contents |
+| --- | --- |
+| `apps/web` | The interface |
+| `apps/api` | The HTTP API and the agent |
+| `apps/worker` | The extraction pipeline, which also runs from the command line |
+| `packages/shared` | Database models, shared types, and the graph grammar |
 
-| Layer | Location | Rule |
-|---|---|---|
-| Routes | `apps/api/groundwork/routes/` | HTTP only: parse, call service, return |
-| Services | `apps/api/groundwork/services/` | Business logic: orchestrate repos, no DB/HTTP |
-| Domain | `apps/api/groundwork/domain/` | Core types: Pydantic models, enums, Protocol ABCs |
-| Repositories | `apps/api/groundwork/repositories/` | Data access only: SQLAlchemy + Qdrant |
-| Infrastructure | `apps/api/groundwork/infrastructure/` | Connection lifecycle only |
+## Backend layers
 
-No layer may import upward (e.g. a service must not import from routes).
+| Layer | Responsibility |
+| --- | --- |
+| `routes/` | Read the request, call a service, return the response |
+| `services/` | Application logic |
+| `agents/` | Agent operations. See [agent.md](agent.md). |
+| `domain/` | Types |
+| `repositories/` | Database and vector queries |
+| `infrastructure/` | Connections |
 
----
+A layer never imports from `routes/`.
 
-## Argument graph data model
+## The argument graph
 
-Toulmin components are stored as relational rows, not as a graph database. Relational SQL provides reliable joins, aggregations, and ordering. Qdrant handles approximate nearest-neighbour search over embedding vectors, which SQL cannot perform.
+Each document has arguments. Each argument has a claim and may have grounds, a warrant, backing, a
+qualifier, and rebuttals. Relations between claims of different arguments are stored as well.
 
-```
-corpus
-  └── document (one per uploaded file)
-        └── argument (one per extracted Toulmin structure)
-              ├── claim         (text + embedding → Qdrant)
-              ├── grounds[]     (text, one or many)
-              ├── warrant       (text + embedding → Qdrant)
-              ├── backing[]
-              ├── qualifier
-              └── rebuttal[]
+The graph lives in PostgreSQL tables. Most reads load whole arguments with their parts, which joins
+do well. Qdrant holds one vector for each component and answers searches by meaning.
 
-argument_similarity (warrant_i, warrant_j, score)   ← pre-computed
-argument_cluster    (argument_id, cluster_id)        ← pre-computed
-```
+The allowed node and edge types are defined in `packages/shared/groundwork_shared/grammar.py`. The
+web app uses a generated copy, so both sides follow the same rules. See [formalism.md](formalism.md).
 
-Warrant-to-warrant similarity edges are materialised at corpus-processing time and stored in `argument_similarity`. The `.similar()` traversal step executes as a SQL join rather than a real-time vector search.
+## Extraction
 
----
+For each document, the pipeline parses, segments, extracts, verifies, grounds, and embeds. It then
+links and groups arguments across the corpus and computes the map positions. Documents are processed
+in parallel. See [ingestion-pipeline.md](ingestion-pipeline.md).
 
-## Processing pipeline
+The worker opens a new database connection for each task, because Celery forks its processes and a
+shared pool does not survive a fork.
 
-The ingestion pipeline is a Celery chord: all per-document chains run in parallel, then the corpus-level chain runs once they all complete.
+## The agent
 
-```
-For each document (parallel):
-  parse       → extract text and metadata from PDF/DOCX
-  segment     → split into argument-bearing passages
-  extract     → LLM structured output (default Llama 3.1 8B) → raw Toulmin components
-  verify      → rule checks + LLM self-critique pass
-  ground      → attach source text spans to each component
-  embed       → embedding model (default nomic-embed-text) → upsert into Qdrant
+Every request names an operation. The operation computes a result, the canvas shows it as a card, and
+the model explains it. Steps and progress are streamed while the work runs. See
+[agent.md](agent.md).
 
-After all documents complete (sequential):
-  similarities     → cosine similarity between all warrant embeddings → SQL
-  cluster          → HDBSCAN over claim embeddings → SQL
-  relate           → cross-document relation linking → SQL
-  communities      → warrant co-occurrence communities → SQL
-  resolve_temporal → temporal validity resolution → SQL
-  project          → per-substrate UMAP of component embeddings → SQL
-  complete         → mark the run finished
-```
+## Frontend state
 
-The pipeline stores no numeric extraction scores — no LLM-emitted confidence values, no
-composite quality metrics, and no computed strength. Argument quality is expressed through
-categorical signals (warrant `validation_status`, grounds `is_grounded`, qualifier strength,
-backing provenance), a structural-robustness grade, and per-claim support/attack tallies.
+| State | Where |
+| --- | --- |
+| Data from the API | TanStack Query |
+| The analyst's workspace | `workspace-store.ts`, saved in IndexedDB |
+| Selection and hover | `selection-store.ts` |
+| Layout and display settings | `ui-store.ts`, saved in localStorage |
 
-**Why NullPool in the worker?** Celery forks worker processes. SQLAlchemy's default connection pool is not fork-safe. The worker uses `NullPool` (`groundwork_worker/_db.py`) so each task creates and closes its own connection, avoiding stale pool state across forks.
+Every change to the structure of the workspace is a typed operation applied by one function,
+`applyOperation`. The operations are kept in a log, and replaying the log gives the same workspace.
+Undo restores the workspace and its log together.
 
-**Why a singleton AsyncOpenAI client?** The client is stateless and thread-safe. Constructing it once avoids repeated TCP handshakes and keeps the connection warm across tasks in the same process.
-
----
-
-## Agent pipeline
-
-Every agent request names an explicit operation (there is no free-text channel) and follows a
-compute-then-narrate pipeline:
-
-```
-operation + selection / authored text
-  │
-  ▼
-deterministic backend   agents/operations.py · agents/hypothesis.py
-                        gap detection, structural robustness, warrant alignment, topic-cluster
-                        summary, weakness fusion, stance-tally hypothesis grounding;
-                        Generate ops add a constrained LLM call validated by pure coercers
-  │
-  ▼
-operation.result        structured payload → rendered as a card in the workspace
-  │
-  ▼
-narration               LLM (openai_model): cited natural-language explanation of the
-                        computed results → streams via message.delta
-```
-
-**Adversarial search:** `rebuttal` and `weakness` issue an additional semantic search with a
-query of the form `"counter-argument challenge rebuttal opposing: <claim texts>"`; the
-retrieved counter-arguments join the handle table so the narration and the generated rebuttal
-candidates can cite them.
-
----
-
-## SSE streaming protocol
-
-The agent endpoint streams the following event types:
-
-```
-event: route            → {agent, operation, reason}
-event: reasoning        → {agent, text}
-event: agent.start      → {agent}
-event: search_result    → {argument_ids}
-event: citation_map     → {handles[]}
-event: operation.result → {operation, payload}
-event: message.delta    → {delta}
-event: agent.end        → {agent}
-event: agent.done       → {argument_ids, elapsed_ms, exit_reason}
-event: error            → {message}
-```
-
-`route` announces which narration persona owns the operation. `search_result` carries matched argument IDs for cross-view highlighting. `citation_map` resolves stable component handles (`[A1.W]`) to real node ids so citations bind to exact scatterplot nodes. `operation.result` carries the structured payload computed by the deterministic operation backend (gaps, stability sensitivities, inference chains, hypothesis groundings, generated candidates) that the UI renders as a card alongside the narration. `message.delta` streams the narration token by token. `agent.done` carries the final argument ID set for coordination across views.
-
-`exit_reason` is one of `complete | error`.
-
----
-
-## Semantic substrates view
-
-The projection view implements semantic substrates (Shneiderman & Aris, TVCG 2006): four non-overlapping regions partitioned by Toulmin role — Claim Space, Evidence Space (grounds + backing), Warrant Space, and Qualifier & Rebuttal Space. Within each substrate, nodes are placed by a per-substrate UMAP projection of their text embeddings, so spatial proximity means semantic similarity *within a role*. Cross-substrate edges (the structural skeleton of each argument) are drawn only for selected or hovered arguments, keeping link clutter at zero during overview and revealing an argument as a thread through the four spaces on demand.
-
-Hovering any node transiently highlights all components of the same argument across the four substrates and draws the edges **incident to the hovered node**; the full argument thread appears for explicit selections. Brushing creates the persistent selection that feeds workspace operations.
-
----
-
-## Frontend state model
-
-| State type | Tool | Scope |
-|---|---|---|
-| Server state | TanStack Query | API responses, argument data |
-| Coordination state | Zustand + immer | Selected argument IDs shared across views |
-| UI state | React local state | Panel open/close, hover, etc. |
-
-Coordination state (the set of argument IDs currently highlighted across all views) is the core shared concern. It lives in Zustand so any view can read or write it without prop drilling.
-
----
-
-## Key dependencies and rationale
-
-| Dependency | Why |
-|---|---|
-| FastAPI | Async-native, Pydantic integration, automatic OpenAPI generation |
-| SQLAlchemy 2.0 async | Type-safe, async-first ORM; Alembic for migrations |
-| Celery + Redis | Mature task queue; chord primitive matches our fan-in/fan-out shape |
-| Qdrant | Purpose-built vector DB; supports filtering + payload alongside vectors |
-| Canvas 2D | Custom projection view rendering; no external graph library needed at current corpus scales |
-| TanStack Router | Type-safe file-based routing with first-class search param support |
+The workspace is saved in the browser only. It is not sent to the server, and it does not follow the
+analyst to another computer.

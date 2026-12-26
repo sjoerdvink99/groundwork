@@ -74,8 +74,8 @@ export function CompleteCard({
     return (
       <Card title="Complete argument">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
-          No structural gaps detected — the selected arguments already carry a warrant, backing, and
-          no unaddressed rebuttals.
+          No structural gaps found. The selected arguments already carry a warrant, backing, and no
+          unaddressed rebuttals.
         </p>
       </Card>
     );
@@ -89,8 +89,8 @@ export function CompleteCard({
       {candidates.length > 0 && (
         <>
           <p className="text-[9px] leading-relaxed text-muted-foreground/70">
-            Drafted components for the detected gaps. Add one to the canvas, then edit it — the
-            draft is a candidate, not a conclusion.
+            Drafted components for the detected gaps. Add one to the canvas, then edit it. The draft
+            is a candidate, not a conclusion.
           </p>
           <div className="space-y-2">
             {candidates.map((c, i) => (

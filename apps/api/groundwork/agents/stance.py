@@ -1,12 +1,19 @@
+import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from groundwork_shared.enums import Stance
 
 from groundwork.agents.parsing import extract_json_array, text_field
+from groundwork.llm.errors import ModelReplyError
 from groundwork.llm.provider import LLMProvider
 from groundwork.llm.types import LlmMessage
 
 _CLAIM_PREVIEW = 220
+_BATCH_SIZE = 8
+_MAX_PARALLEL_BATCHES = 4
+_ATTEMPTS = 2
 _VALID = {s.value for s in Stance}
 
 _SYSTEM = (
@@ -39,10 +46,6 @@ _IMPACT_SYSTEM = (
 )
 
 
-class StanceClassificationError(RuntimeError):
-    pass
-
-
 @dataclass(frozen=True)
 class StanceJudgment:
     stance: Stance
@@ -50,11 +53,7 @@ class StanceJudgment:
     rationale: str
 
 
-def _neutral(rationale: str = "Unclassified; treated as neutral.") -> StanceJudgment:
-    return StanceJudgment(stance=Stance.NEUTRAL, confidence=0.0, rationale=rationale)
-
-
-def _coerce(entry: dict) -> StanceJudgment:
+def _coerce(entry: dict[str, Any]) -> StanceJudgment:
     raw_stance = text_field(entry, "stance").lower()
     stance = Stance(raw_stance) if raw_stance in _VALID else Stance.NEUTRAL
     try:
@@ -74,72 +73,100 @@ _ORGANIZATION_PREAMBLE = (
 )
 
 
-async def _classify(
-    system: str,
-    subject_label: str,
-    subject_text: str,
-    candidates: list[str],
-    provider: LLMProvider,
-    organization: str | None = None,
-) -> list[StanceJudgment]:
-    if not candidates:
-        return []
-
-    numbered = "\n".join(
-        f"{i}. {c.strip()[:_CLAIM_PREVIEW]}" for i, c in enumerate(candidates, start=1)
+def _user_turn(
+    subject_label: str, subject_text: str, numbered: str, organization: str | None
+) -> str:
+    themes = (
+        f"{_ORGANIZATION_PREAMBLE}\n\nANALYST THEMES:\n{organization}\n\n" if organization else ""
     )
-    if organization:
-        numbered = (
-            f"{_ORGANIZATION_PREAMBLE}\n\nANALYST THEMES:\n{organization}\n\n"
-            f"CANDIDATES:\n{numbered}"
-        )
-    else:
-        numbered = f"CANDIDATES:\n{numbered}"
+    return f"{subject_label}: {subject_text.strip()}\n\n{themes}CANDIDATES:\n{numbered}"
 
-    messages = [
-        LlmMessage(role="system", content=system),
-        LlmMessage(
-            role="user",
-            content=f"{subject_label}: {subject_text.strip()}\n\n{numbered}",
-        ),
-    ]
 
-    content = await provider.complete(messages, temperature=0.0)
+def _read_judgments(content: str, count: int) -> dict[int, StanceJudgment] | None:
     parsed = extract_json_array(content)
     if parsed is None:
-        raise StanceClassificationError(f"unparseable stance reply: {content[:200]!r}")
-
-    by_index: dict[int, StanceJudgment] = {}
+        return None
+    judgments: dict[int, StanceJudgment] = {}
     for entry in parsed:
         if not isinstance(entry, dict):
             continue
         try:
-            idx = int(entry.get("i", 0))
+            position = int(entry.get("i", 0))
         except (TypeError, ValueError):
             continue
-        if 1 <= idx <= len(candidates):
-            by_index[idx] = _coerce(entry)
+        if 1 <= position <= count:
+            judgments[position - 1] = _coerce(entry)
+    return judgments
 
-    return [by_index.get(i, _neutral()) for i in range(1, len(candidates) + 1)]
+
+@dataclass(frozen=True)
+class StanceTask:
+    system: str
+    subject_label: str
+    subject_text: str
+    organization: str | None = None
 
 
-async def classify_stances(
-    hypothesis_text: str,
+async def _judge_batch(
+    task: StanceTask, candidates: list[str], provider: LLMProvider
+) -> list[StanceJudgment | None]:
+    judged: dict[int, StanceJudgment] = {}
+    for _ in range(_ATTEMPTS):
+        pending = [index for index in range(len(candidates)) if index not in judged]
+        if not pending:
+            break
+        numbered = "\n".join(
+            f"{position}. {candidates[index].strip()[:_CLAIM_PREVIEW]}"
+            for position, index in enumerate(pending, start=1)
+        )
+        messages = [
+            LlmMessage(role="system", content=task.system),
+            LlmMessage(
+                role="user",
+                content=_user_turn(
+                    task.subject_label, task.subject_text, numbered, task.organization
+                ),
+            ),
+        ]
+        reply = _read_judgments(await provider.complete(messages, temperature=0.0), len(pending))
+        for position, judgment in (reply or {}).items():
+            judged[pending[position]] = judgment
+    if not judged:
+        raise ModelReplyError("no stance could be read from the reply")
+    return [judged.get(index) for index in range(len(candidates))]
+
+
+async def judge_stances(
+    tasks: list[StanceTask],
     candidates: list[str],
     provider: LLMProvider,
-    organization: str | None = None,
-) -> list[StanceJudgment]:
-    return await _classify(
-        _SYSTEM, "HYPOTHESIS", hypothesis_text, candidates, provider, organization
-    )
+    on_judged: Callable[[int], None],
+) -> list[list[StanceJudgment | None]]:
+    slots = asyncio.Semaphore(_MAX_PARALLEL_BATCHES)
+
+    async def judge(task: StanceTask, batch: list[str]) -> list[StanceJudgment | None]:
+        async with slots:
+            judgments = await _judge_batch(task, batch, provider)
+        on_judged(len(batch))
+        return judgments
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            judging = [
+                [
+                    group.create_task(judge(task, candidates[start : start + _BATCH_SIZE]))
+                    for start in range(0, len(candidates), _BATCH_SIZE)
+                ]
+                for task in tasks
+            ]
+    except ExceptionGroup as failures:
+        raise failures.exceptions[0] from failures
+    return [[judgment for batch in batches for judgment in batch.result()] for batches in judging]
 
 
-async def classify_impacts(
-    evidence_text: str,
-    candidates: list[str],
-    provider: LLMProvider,
-    organization: str | None = None,
-) -> list[StanceJudgment]:
-    return await _classify(
-        _IMPACT_SYSTEM, "EVIDENCE", evidence_text, candidates, provider, organization
-    )
+def claim_task(claim_text: str, organization: str | None = None) -> StanceTask:
+    return StanceTask(_SYSTEM, "HYPOTHESIS", claim_text, organization)
+
+
+def impact_task(evidence_text: str, organization: str | None = None) -> StanceTask:
+    return StanceTask(_IMPACT_SYSTEM, "EVIDENCE", evidence_text, organization)

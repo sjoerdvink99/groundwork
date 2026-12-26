@@ -7,18 +7,14 @@ const page = ctx.pages()[0] ?? await ctx.newPage();
 await page.goto(`http://localhost:5173/corpus/${CID}`, { waitUntil: "networkidle", timeout: 60000 });
 await page.waitForTimeout(5000);
 
-await page.locator('button[title="Clear canvas"]').click();
+await page.locator('button[title^="Clear canvas"]').click();
 await page.waitForTimeout(800);
-for (const label of ["Clear", "Confirm", "Yes", "Delete"]) {
-  const b = page.getByRole("button", { name: label, exact: true });
-  if (await b.count() && await b.first().isVisible()) { await b.first().click(); break; }
-}
 await page.waitForTimeout(2000);
 console.log("nodes after clear:", await page.locator(".react-flow__node").count());
 
 await page.locator('button[title="Add node"]').click();
 await page.waitForTimeout(600);
-await page.locator("button").filter({ hasText: /^claim — circleClaim$/ }).first().click();
+await page.locator("button").filter({ hasText: /Claim$/ }).first().click();
 await page.waitForTimeout(1200);
 const ta = page.locator('textarea[placeholder="State a claim to test against the corpus…"]');
 await ta.waitFor({ timeout: 15000 }); await ta.click(); await ta.fill(CLAIM);

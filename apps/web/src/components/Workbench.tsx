@@ -1,19 +1,62 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PanelLeftOpen, X } from "lucide-react";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useArgumentDetailStore } from "@/stores/argument-detail-store";
+import { useUIStore, type SidePanel } from "@/stores/ui-store";
+import { useWorkspaceHydrated } from "@/stores/workspace-store";
 import { TopNav } from "@/components/TopNav";
 import { SourcesPanel } from "@/features/sources/SourcesPanel";
 import { WorkspaceCanvas } from "@/features/workspace/WorkspaceCanvas";
 import { EmptyWorkspace } from "@/features/workspace/EmptyWorkspace";
+import { SpacesHeader } from "@/features/projection-view/SpacesHeader";
 import { ProjectionView } from "@/features/projection-view/ProjectionView";
 import { ArgumentDetailView } from "@/features/argument-detail/ArgumentDetailView";
 import { ToulminDocsDialog } from "@/features/corpus/ToulminDocsDialog";
 import { ResizeHandle } from "@/components/ResizeHandle";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max);
+function CollapsedPanel({ label, onExpand }: { label: string; onExpand: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onExpand}
+      title={`Expand ${label.toLowerCase()} panel`}
+      className="group flex w-9 shrink-0 flex-col items-center gap-2 border-r bg-card pt-3 text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
+    >
+      <PanelLeftOpen size={15} />
+      <span
+        className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 group-hover:text-foreground"
+        style={{ writingMode: "vertical-rl" }}
+      >
+        {label}
+      </span>
+    </button>
+  );
+}
+
+function SidePanelFrame({
+  panel,
+  label,
+  children,
+}: {
+  panel: SidePanel;
+  label: string;
+  children: (collapse: () => void) => ReactNode;
+}) {
+  const { width, collapsed } = useUIStore((s) => s.panels[panel]);
+  const resizePanel = useUIStore((s) => s.resizePanel);
+  const setCollapsed = useUIStore((s) => s.setPanelCollapsed);
+
+  if (collapsed)
+    return <CollapsedPanel label={label} onExpand={() => setCollapsed(panel, false)} />;
+  return (
+    <>
+      <div className="flex shrink-0 flex-col border-r" style={{ width }}>
+        {children(() => setCollapsed(panel, true))}
+      </div>
+      <ResizeHandle onDelta={(delta) => resizePanel(panel, delta)} />
+    </>
+  );
 }
 
 interface Props {
@@ -25,9 +68,7 @@ export function Workbench({ corpusId }: Props) {
   const openArgumentId = useArgumentDetailStore((s) => s.argumentId);
   const closeDetail = useArgumentDetailStore((s) => s.close);
 
-  const [sourcesWidth, setSourcesWidth] = useState(300);
-  const [sourcesCollapsed, setSourcesCollapsed] = useState(false);
-  const [substrateWidth, setSubstrateWidth] = useState(560);
+  const hydrated = useWorkspaceHydrated();
   const [docsOpen, setDocsOpen] = useState(false);
 
   useEffect(() => {
@@ -53,57 +94,34 @@ export function Workbench({ corpusId }: Props) {
     };
   }, [openArgumentId, closeDetail]);
 
-  const onSourcesDelta = useCallback(
-    (delta: number) => setSourcesWidth((w) => clamp(w + delta, 240, 460)),
-    [],
-  );
-
-  const onSubstrateDelta = useCallback(
-    (delta: number) => setSubstrateWidth((w) => clamp(w + delta, 380, 860)),
-    [],
-  );
-
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <TopNav corpusId={corpusId} onOpenDocs={() => setDocsOpen(true)} />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
-        {sourcesCollapsed ? (
-          <button
-            onClick={() => setSourcesCollapsed(false)}
-            title="Expand sources panel"
-            className="group flex w-[45px] shrink-0 flex-col items-center gap-2 border-r bg-card pt-3 text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
-          >
-            <PanelLeftOpen size={15} />
-            <span
-              className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 group-hover:text-foreground"
-              style={{ writingMode: "vertical-rl" }}
-            >
-              Sources
-            </span>
-          </button>
-        ) : (
-          <>
-            <div className="flex shrink-0 flex-col border-r" style={{ width: sourcesWidth }}>
-              <SourcesPanel
-                key={corpusId}
-                corpusId={corpusId}
-                onCollapse={() => setSourcesCollapsed(true)}
-              />
-            </div>
-            <ResizeHandle onDelta={onSourcesDelta} />
-          </>
-        )}
+        <SidePanelFrame panel="sources" label="Sources">
+          {(collapse) => <SourcesPanel key={corpusId} corpusId={corpusId} onCollapse={collapse} />}
+        </SidePanelFrame>
 
-        <div className="flex shrink-0 flex-col border-r" style={{ width: substrateWidth }}>
-          <ErrorBoundary>
-            <ProjectionView key={corpusId} corpusId={corpusId} />
-          </ErrorBoundary>
-        </div>
-        <ResizeHandle onDelta={onSubstrateDelta} />
+        <SidePanelFrame panel="spaces" label="Spaces">
+          {(collapse) => (
+            <>
+              <SpacesHeader onCollapse={collapse} />
+              <div className="min-h-0 flex-1">
+                <ErrorBoundary>
+                  <ProjectionView key={corpusId} corpusId={corpusId} />
+                </ErrorBoundary>
+              </div>
+            </>
+          )}
+        </SidePanelFrame>
 
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          {corpusId ? <WorkspaceCanvas key={corpusId} corpusId={corpusId} /> : <EmptyWorkspace />}
+          {!corpusId ? (
+            <EmptyWorkspace />
+          ) : (
+            hydrated && <WorkspaceCanvas key={corpusId} corpusId={corpusId} />
+          )}
         </div>
 
         {openArgumentId && (

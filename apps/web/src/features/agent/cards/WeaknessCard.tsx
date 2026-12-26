@@ -24,8 +24,7 @@ function Row({ item, corpusId }: { item: WeaknessItem; corpusId: string }) {
 
   function action() {
     if (item.kind === "gap" && item.argument_id) {
-      requestOperation({
-        corpusId,
+      requestOperation(corpusId, {
         operationType: "complete",
         label: "Complete argument",
         argumentIds: [item.argument_id],
@@ -99,8 +98,8 @@ export function WeaknessCard({
   return (
     <Card title="Weakest links" count={payload.items.length}>
       <p className="text-[9px] leading-relaxed text-muted-foreground/70">
-        Ranked by category — structural gaps, fragile arguments, and corpus counter-evidence in one
-        view. Each row offers the next move.
+        Structural gaps, fragile arguments, and counter-evidence from the corpus in one view. Each
+        row offers the next move.
       </p>
       <div className="space-y-1.5">
         {payload.items.map((item, i) => (

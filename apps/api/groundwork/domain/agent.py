@@ -1,12 +1,7 @@
 from typing import Any, Literal
 
 from groundwork_shared.enums import OperationType, UseCase
-from pydantic import BaseModel, field_validator
-
-
-class AgentMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str
+from pydantic import BaseModel, Field
 
 
 class AuthoredClaim(BaseModel):
@@ -20,57 +15,22 @@ class SemanticGroup(BaseModel):
 
 
 class AgentRequest(BaseModel):
-    messages: list[AgentMessage]
+    operation: OperationType
+    query: str = Field(min_length=1, max_length=4096)
     selected_argument_ids: list[str] = []
     authored_claims: list[AuthoredClaim] = []
     semantic_groups: list[SemanticGroup] = []
-    operation: OperationType | None = None
     hint: str | None = None
     use_case: UseCase = UseCase.SCIENCE
 
-    @field_validator("messages")
-    @classmethod
-    def validate_last_message_length(cls, v: list[AgentMessage]) -> list[AgentMessage]:
-        if v and len(v[-1].content) > 4096:
-            raise ValueError("Query must be 4096 characters or fewer")
-        return v
-
-
-class SearchResultEvent(BaseModel):
-    argument_ids: list[str]
-
-
-class MessageDeltaEvent(BaseModel):
-    delta: str
-
-
-class AgentDoneEvent(BaseModel):
-    argument_ids: list[str]
-    elapsed_ms: int
-    exit_reason: Literal["complete", "error"] = "complete"
-
-
-class ErrorEvent(BaseModel):
-    message: str
-
-
-class RouteEvent(BaseModel):
-    agent: str
-    operation: str | None
-    reason: str
-
-
-class AgentStartEvent(BaseModel):
-    agent: str
-
-
-class AgentEndEvent(BaseModel):
-    agent: str
-
 
 class ReasoningEvent(BaseModel):
-    agent: str
     text: str
+
+
+class ProgressEvent(BaseModel):
+    done: int
+    total: int
 
 
 class CitationHandle(BaseModel):
@@ -89,3 +49,36 @@ class CitationMapEvent(BaseModel):
 class OperationResultEvent(BaseModel):
     operation: str
     payload: dict[str, Any]
+
+
+class MessageDeltaEvent(BaseModel):
+    delta: str
+
+
+class ErrorEvent(BaseModel):
+    message: str
+
+
+class AgentDoneEvent(BaseModel):
+    exit_reason: Literal["complete", "error"]
+
+
+AgentEvent = (
+    ReasoningEvent
+    | ProgressEvent
+    | CitationMapEvent
+    | OperationResultEvent
+    | MessageDeltaEvent
+    | ErrorEvent
+    | AgentDoneEvent
+)
+
+EVENT_NAMES: dict[type[AgentEvent], str] = {
+    ReasoningEvent: "reasoning",
+    ProgressEvent: "progress",
+    CitationMapEvent: "citation_map",
+    OperationResultEvent: "operation.result",
+    MessageDeltaEvent: "message.delta",
+    ErrorEvent: "error",
+    AgentDoneEvent: "agent.done",
+}

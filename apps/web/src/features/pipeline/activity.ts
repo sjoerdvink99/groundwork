@@ -2,14 +2,7 @@ import type { PipelineRun, PipelineStreamEvent } from "@/lib/types";
 
 export const DOCUMENT_PHASE_WEIGHT = 0.6;
 
-export const DOCUMENT_STAGES = [
-  "parse",
-  "segment",
-  "extract",
-  "verify",
-  "ground",
-  "embed",
-] as const;
+const DOCUMENT_STAGES = ["parse", "segment", "extract", "verify", "ground", "embed"] as const;
 
 export const STAGE_LABELS: Record<string, string> = {
   parse: "Reading",
@@ -27,7 +20,7 @@ export const STAGE_LABELS: Record<string, string> = {
   project: "Projecting substrate",
 };
 
-export const RUN_STAGE_LABELS: Record<string, string> = {
+const RUN_STAGE_LABELS: Record<string, string> = {
   queued: "Queued",
   parsing: "Reading",
   segmenting: "Segmenting",
@@ -53,7 +46,7 @@ export interface StageActivity {
   detail: string;
 }
 
-export interface ActivityLogEntry {
+interface ActivityLogEntry {
   id: number;
   documentId: string | null;
   stage: string;

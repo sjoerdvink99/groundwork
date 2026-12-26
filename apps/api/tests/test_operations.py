@@ -2,20 +2,23 @@ import uuid
 from types import SimpleNamespace
 from typing import Any, cast
 
-import groundwork.agents.operations as operations
-from groundwork.agents.context import OperationContext
+import groundwork.agents.operations.inquiry as inquiry
+import pytest
 from groundwork.agents.handles import build_handle_table
-from groundwork.agents.operations import (
-    _trace_section,
-    _weakness_items,
+from groundwork.agents.operations import OPERATIONS
+from groundwork.agents.operations.analysis import _trace_section, compute_summary, compute_trace
+from groundwork.agents.operations.evaluation import _weakness_items
+from groundwork.agents.operations.generation import (
     coerce_claim_candidates,
     coerce_completion_candidates,
     coerce_rebuttal_candidates,
-    compute_summary,
-    compute_trace,
-    run_inquiry,
 )
+from groundwork.agents.operations.inquiry import run_inquiry
+from groundwork.domain.search import ComponentHit
 from groundwork.repositories.models import ArgumentModel
+from groundwork_shared.enums import OperationType
+
+from tests.support import operation_context
 
 
 def _model(**kwargs: object) -> ArgumentModel:
@@ -208,119 +211,74 @@ def test_weakness_items_skip_robust_arguments():
     assert items == []
 
 
-async def test_run_inquiry_without_selection_retrieves_and_writes_no_structure(monkeypatch):
-    first = _argument()
-    second = _argument()
+def test_every_operation_is_registered():
+    assert set(OPERATIONS) == set(OperationType)
 
-    async def fake_search(question, corpus_id, embedding_repo, limit):
-        assert question == "How should we proceed?"
-        return [first.id, second.id]
 
-    async def fake_load(ids, ctx):
-        by_id = {first.id: first, second.id: second}
+def _serve(monkeypatch, *arguments: ArgumentModel) -> None:
+    async def fake_load(ids, session):
+        by_id = {argument.id: argument for argument in arguments}
         return [by_id[i] for i in ids if i in by_id]
 
-    monkeypatch.setattr(operations, "semantic_search", fake_search)
-    monkeypatch.setattr(operations, "load_arguments", fake_load)
+    monkeypatch.setattr(inquiry, "load_arguments", fake_load)
 
-    ctx = cast(
-        OperationContext,
-        SimpleNamespace(
-            corpus_id=uuid.uuid4(),
-            embedding_repo=object(),
-            selected_argument_ids=[],
-        ),
-    )
 
-    outcome = await run_inquiry(ctx, "How should we proceed?")
+async def test_an_inquiry_without_a_selection_reads_what_the_corpus_offers(monkeypatch):
+    first, second = _argument(), _argument()
+
+    async def fake_search(question, corpus_id, kinds, embedding_repo, search_repo, limit):
+        assert question == "How should we proceed?"
+        return [
+            ComponentHit(
+                component_id=uuid.uuid4(), argument_id=a.id, component_type="grounds", text=""
+            )
+            for a in (first, first, second)
+        ]
+
+    monkeypatch.setattr(inquiry, "component_search", fake_search)
+    _serve(monkeypatch, first, second)
+
+    outcome = await run_inquiry(operation_context(hint="How should we proceed?"))
 
     assert outcome.payload is not None
-    assert outcome.payload["type"] == "inquire"
     assert outcome.payload["question"] == "How should we proceed?"
-    assert "kind" not in outcome.payload and "candidates" not in outcome.payload
-    handles = [s["handle"] for s in outcome.payload["sources"]]
-    assert handles == ["A1", "A2"]
-    assert outcome.argument_ids == [first.id, second.id]
-    assert outcome.handles.context_text
+    assert "candidates" not in outcome.payload
+    assert [s["handle"] for s in outcome.payload["sources"]] == ["A1", "A2"]
+    assert outcome.handles.argument_ids() == [first.id, second.id]
 
 
-async def test_run_inquiry_with_a_selection_grounds_only_in_it(monkeypatch):
+async def test_an_inquiry_with_a_selection_reads_only_the_selection(monkeypatch):
     selected = _argument()
 
     async def fail_search(*args, **kwargs):
         raise AssertionError("a selection must not trigger retrieval")
 
-    async def fake_load(ids, ctx):
-        return [selected] if selected.id in ids else []
+    monkeypatch.setattr(inquiry, "component_search", fail_search)
+    _serve(monkeypatch, selected)
 
-    monkeypatch.setattr(operations, "semantic_search", fail_search)
-    monkeypatch.setattr(operations, "load_arguments", fake_load)
+    outcome = await run_inquiry(operation_context(hint="How?", selected_argument_ids=[selected.id]))
 
-    ctx = cast(
-        OperationContext,
-        SimpleNamespace(
-            corpus_id=uuid.uuid4(),
-            embedding_repo=object(),
-            selected_argument_ids=[selected.id],
-        ),
-    )
-
-    outcome = await run_inquiry(ctx, "How should we proceed?")
-
-    assert outcome.payload is not None
-    assert [s["handle"] for s in outcome.payload["sources"]] == ["A1"]
-    assert outcome.argument_ids == [selected.id]
+    assert outcome.handles.argument_ids() == [selected.id]
 
 
-async def test_run_inquiry_empty_pool_still_returns_a_grounded_answer_context(monkeypatch):
+async def test_an_inquiry_that_finds_nothing_says_so(monkeypatch):
     async def empty_search(*args, **kwargs):
         return []
 
-    async def empty_load(ids, ctx):
-        return []
+    monkeypatch.setattr(inquiry, "component_search", empty_search)
+    _serve(monkeypatch)
 
-    monkeypatch.setattr(operations, "semantic_search", empty_search)
-    monkeypatch.setattr(operations, "load_arguments", empty_load)
-
-    ctx = cast(
-        OperationContext,
-        SimpleNamespace(
-            corpus_id=uuid.uuid4(),
-            embedding_repo=object(),
-            selected_argument_ids=[],
-        ),
-    )
-
-    outcome = await run_inquiry(ctx, "anything at all")
+    outcome = await run_inquiry(operation_context(hint="anything at all"))
 
     assert outcome.payload is not None
     assert outcome.payload["sources"] == []
-    assert outcome.argument_ids == []
     assert "No arguments" in outcome.results_context
 
 
-async def test_run_inquiry_survives_a_retrieval_failure(monkeypatch):
+async def test_a_failed_search_is_never_reported_as_an_empty_corpus(monkeypatch):
     async def boom_search(*args, **kwargs):
         raise RuntimeError("qdrant down")
 
-    async def fake_load(ids, ctx):
-        return []
-
-    monkeypatch.setattr(operations, "semantic_search", boom_search)
-    monkeypatch.setattr(operations, "load_arguments", fake_load)
-
-    ctx = cast(
-        OperationContext,
-        SimpleNamespace(
-            corpus_id=uuid.uuid4(),
-            embedding_repo=object(),
-            selected_argument_ids=[],
-        ),
-    )
-
-    outcome = await run_inquiry(ctx, "a question the search cannot answer")
-
-    assert outcome.payload is not None
-    assert outcome.payload["sources"] == []
-    assert outcome.argument_ids == []
-    assert "search failed" in outcome.results_context
+    monkeypatch.setattr(inquiry, "component_search", boom_search)
+    with pytest.raises(RuntimeError):
+        await run_inquiry(operation_context(hint="a question"))

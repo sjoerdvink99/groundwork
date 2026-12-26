@@ -27,7 +27,7 @@ const PANEL_GRID: Record<string, { col: number; row: number; pad: Pad }> = {
 
 const VIEW_MARGIN = 2;
 
-export type CrossEdgeFamily = "structure" | "relation";
+type CrossEdgeFamily = "structure" | "relation";
 
 export interface CrossSpaceEdge {
   id: string;
@@ -130,7 +130,7 @@ export function computeProjectedEdges(
   return result;
 }
 
-export interface ManualCrossEdge {
+interface ManualCrossEdge {
   id: string;
   sx: number;
   sy: number;
@@ -170,7 +170,7 @@ interface SubstratePoint {
   y: number;
 }
 
-export interface StanceCrossEdge {
+interface StanceCrossEdge {
   id: string;
   sx: number;
   sy: number;

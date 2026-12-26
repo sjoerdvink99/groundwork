@@ -1,10 +1,7 @@
-import logging
 from collections.abc import Sequence
 
 from groundwork.llm.provider import LLMProvider
 from groundwork.llm.types import LlmMessage
-
-logger = logging.getLogger(__name__)
 
 _MAX_TEXTS = 24
 _TEXT_LIMIT = 300
@@ -39,9 +36,5 @@ async def summarize_cluster(label: str, texts: Sequence[str], provider: LLMProvi
         LlmMessage(role="system", content=_SYSTEM),
         LlmMessage(role="user", content=_user_turn(label, texts)),
     ]
-    try:
-        content = await provider.complete(messages, temperature=0.0, max_tokens=60)
-    except Exception as exc:
-        logger.warning("gist_failed error=%s", exc)
-        return ""
+    content = await provider.complete(messages, temperature=0.0, max_tokens=60)
     return clean_gist(content)

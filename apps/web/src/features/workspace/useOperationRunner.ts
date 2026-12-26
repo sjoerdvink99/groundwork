@@ -1,12 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useReactFlow } from "@xyflow/react";
 import { streamAgent } from "@/features/agent/api";
-import type {
-  CitationHandle,
-  OperationResultPayload,
-  ToulminGraphData,
-  UseCase,
-} from "@/lib/types";
+import type { OperationResultPayload, ToulminGraphData, UseCase } from "@/lib/types";
 import { lensFromPayload } from "@/stores/lens-store";
 import { emptyWorkspace } from "@/stores/workspace-ops";
 import {
@@ -28,9 +23,7 @@ const STREAM_FLUSH_MS = 120;
 const DEFAULT_RESULT_POSITION: Point = { x: 340, y: 60 };
 const RESULT_OFFSET_X = 280;
 
-type RunRequest = Omit<OperationRequest, "corpusId">;
-
-function describeRequest({ label, hint, argumentIds, authoredClaims }: RunRequest): string {
+function describeRequest({ label, hint, argumentIds, authoredClaims }: OperationRequest): string {
   if (authoredClaims?.length === 1) return `${label} for: "${authoredClaims[0].text}"`;
   if (authoredClaims?.length) return `${label} (${authoredClaims.length} claims)`;
   if (hint) return `${label}: ${hint}`;
@@ -40,7 +33,7 @@ function describeRequest({ label, hint, argumentIds, authoredClaims }: RunReques
 function resultPosition(
   ws: Workspace,
   graph: ToulminGraphData | undefined,
-  { pillIds, argumentIds }: RunRequest,
+  { pillIds, argumentIds }: OperationRequest,
 ): Point {
   const shared = sharedComponentIds(ws.nodes, graph?.edges ?? [], ws.edges);
   const folded = collapseRemap(ws.nodes, ws.collapsedArguments, shared);
@@ -66,14 +59,14 @@ export function useOperationRunner({
   corpusId,
   graph,
   useCase,
-  storeResults,
+  results,
   selectedArgumentIds,
   onStanceResult,
 }: {
   corpusId: string;
   graph: ToulminGraphData | undefined;
   useCase: UseCase;
-  storeResults: WorkspaceResult[];
+  results: WorkspaceResult[];
   selectedArgumentIds: string[];
   onStanceResult: (resultId: string) => void;
 }) {
@@ -93,11 +86,11 @@ export function useOperationRunner({
   }, []);
 
   useEffect(() => {
-    const present = new Set(storeResults.map((r) => r.id));
+    const running = new Set(results.filter((r) => r.status === "running").map((r) => r.id));
     for (const [id, controller] of controllers.current) {
-      if (!present.has(id)) controller.abort();
+      if (!running.has(id)) controller.abort();
     }
-  }, [storeResults]);
+  }, [results]);
 
   const materializeChains = useCallback(
     (claimPillIds: string[], payload: OperationResultPayload, resultId: string) => {
@@ -135,7 +128,7 @@ export function useOperationRunner({
   );
 
   const runOperation = useCallback(
-    async (request: RunRequest) => {
+    async (request: OperationRequest) => {
       const { operationType, label, hint, argumentIds, pillIds, authoredClaims } = request;
       if (argumentIds.length === 0 && !authoredClaims?.length && operationType !== "inquire")
         return;
@@ -152,35 +145,33 @@ export function useOperationRunner({
         status: "running",
         reasoning: [],
         matchSignature: matchSignature(ws, argumentIds),
+        request,
         ...resultPosition(ws, graph, request),
       });
+      const update = (patch: Parameters<typeof updateResult>[2]) =>
+        updateResult(corpusId, id, patch);
 
       const controller = new AbortController();
       controllers.current.set(id, controller);
 
       let text = "";
-      let payload: OperationResultPayload | null = null;
+      let error: string | undefined;
       const reasoning: string[] = [];
       let flushTimer: number | null = null;
-      const flushStream = () => {
+      const flush = () => {
+        if (flushTimer !== null) clearTimeout(flushTimer);
         flushTimer = null;
-        updateResult(corpusId, id, { text, reasoning: [...reasoning] });
+        update({ text, reasoning: [...reasoning] });
       };
       const scheduleFlush = () => {
-        if (flushTimer === null) flushTimer = window.setTimeout(flushStream, STREAM_FLUSH_MS);
-      };
-      const settleStream = () => {
-        if (flushTimer !== null) {
-          clearTimeout(flushTimer);
-          flushStream();
-        }
+        flushTimer ??= window.setTimeout(flush, STREAM_FLUSH_MS);
       };
 
       try {
-        const gen = streamAgent(
+        const events = streamAgent(
           corpusId,
           {
-            messages: [{ role: "user", content: describeRequest(request) }],
+            query: describeRequest(request),
             selected_argument_ids: argumentIds,
             authored_claims: authoredClaims,
             semantic_groups: ws.groups.map((g) => ({
@@ -193,49 +184,36 @@ export function useOperationRunner({
           },
           controller.signal,
         );
-        for await (const event of gen) {
-          if (controller.signal.aborted) break;
-          if (event.type === "reasoning") {
-            reasoning.push(event.data.text);
+        for await (const { type, data } of events) {
+          if (type === "reasoning") {
+            reasoning.push(data.text);
             scheduleFlush();
-          } else if (event.type === "citation_map") {
-            const map: Record<string, CitationHandle> = {};
-            for (const h of event.data.handles) map[h.handle] = h;
-            updateResult(corpusId, id, { citationMap: map });
-          } else if (event.type === "operation.result") {
-            payload = event.data.payload;
-            updateResult(corpusId, id, { payload });
-
-            if (request.materializeChain && pillIds?.length) {
-              materializeChains(pillIds, payload, id);
-            }
-
+          } else if (type === "progress") {
+            update({ progress: data });
+          } else if (type === "citation_map") {
+            update({ citationMap: Object.fromEntries(data.handles.map((h) => [h.handle, h])) });
+          } else if (type === "operation.result") {
+            const { payload } = data;
+            update({ payload, progress: undefined });
+            if (request.materializeChain && pillIds) materializeChains(pillIds, payload, id);
             if (lensFromPayload(id, label, payload)) onStanceResult(id);
-          } else if (event.type === "message.delta") {
-            text += event.data.delta;
+          } else if (type === "message.delta") {
+            text += data.delta;
             scheduleFlush();
-          } else if (event.type === "agent.done") {
-            settleStream();
-            updateResult(corpusId, id, {
-              status: event.data.exit_reason === "error" ? "error" : "done",
-            });
-          } else if (event.type === "error") {
-            settleStream();
-            updateResult(corpusId, id, { status: "error" });
+          } else if (type === "error") {
+            error = data.message;
           }
         }
-      } catch (err) {
-        if (!(err instanceof Error && err.name === "AbortError")) {
-          updateResult(corpusId, id, { status: "error" });
-        }
+        flush();
+        update({ status: error ? "error" : "done", error, progress: undefined });
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        flush();
+        const message = failure instanceof Error ? failure.message : "The run failed.";
+        update({ status: "error", error: message, progress: undefined });
       } finally {
+        if (flushTimer !== null) clearTimeout(flushTimer);
         controllers.current.delete(id);
-        const current = useWorkspaceStore
-          .getState()
-          .workspaces[corpusId]?.results.find((r) => r.id === id);
-        if (current?.status === "running") {
-          updateResult(corpusId, id, { status: payload ? "done" : "error" });
-        }
       }
     },
     [addResult, updateResult, corpusId, graph, useCase, materializeChains, onStanceResult],
@@ -245,11 +223,9 @@ export function useOperationRunner({
     if (!queued) return;
     dequeueOperation();
     if (queued.corpusId !== corpusId) return;
-    const groundsInSelection =
-      queued.operationType === "inquire" && queued.argumentIds.length === 0;
-    void runOperation(
-      groundsInSelection ? { ...queued, argumentIds: selectedArgumentIds } : queued,
-    );
+    const { request } = queued;
+    const readsSelection = request.operationType === "inquire" && request.argumentIds.length === 0;
+    void runOperation(readsSelection ? { ...request, argumentIds: selectedArgumentIds } : request);
   }, [queued, corpusId, dequeueOperation, runOperation, selectedArgumentIds]);
 
   return runOperation;

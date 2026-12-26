@@ -52,8 +52,8 @@ export function ExtractionFocusDialog({ context, canRerun, isPending, onSave, on
             <div>
               <h2 className="text-sm font-semibold">Extraction focus</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Tell the extractor what matters to you — it prioritises arguments that bear on these
-                interests.
+                Tell the extractor what matters to you. It gives priority to arguments that bear on
+                these interests.
               </p>
             </div>
           </div>

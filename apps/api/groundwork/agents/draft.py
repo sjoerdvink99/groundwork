@@ -1,4 +1,3 @@
-import logging
 import re
 from collections.abc import Sequence
 
@@ -6,8 +5,6 @@ from groundwork_shared.grammar import COMPONENT_KINDS, NodeKind
 
 from groundwork.llm.provider import LLMProvider
 from groundwork.llm.types import LlmMessage
-
-logger = logging.getLogger(__name__)
 
 _CONTEXT_LIMIT = 240
 _DRAFT_LIMIT = 320
@@ -75,9 +72,5 @@ async def draft_component(
         LlmMessage(role="system", content=_SYSTEM),
         LlmMessage(role="user", content=_user_turn(kind, seed, context)),
     ]
-    try:
-        content = await provider.complete(messages, temperature=0.2, max_tokens=140)
-    except Exception as exc:
-        logger.warning("draft_failed kind=%s error=%s", kind.value, exc)
-        return ""
+    content = await provider.complete(messages, temperature=0.2, max_tokens=140)
     return clean_draft(content)

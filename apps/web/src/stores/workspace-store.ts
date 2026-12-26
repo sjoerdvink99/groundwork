@@ -1,9 +1,20 @@
+import { useSyncExternalStore } from "react";
+import { produce } from "immer";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { immer } from "zustand/middleware/immer";
-import type { OperationType } from "@/lib/operations";
 import type { StancePayload } from "@/lib/evidence";
 import type { EvidenceStance, OperationResultPayload, ToulminEdgeType } from "@/lib/types";
+import { indexedDbStorage } from "./indexed-db-storage";
+import {
+  EMPTY_HISTORY,
+  recordedResults,
+  recordStep,
+  settled,
+  stepBack,
+  stepForward,
+  type Restored,
+  type WorkspaceHistory,
+} from "./workspace-history";
 import {
   applyOperation,
   curationRecords,
@@ -15,6 +26,7 @@ import {
   type OperationName,
   type OperationParams,
   type OperationRecord,
+  type OperationRequest,
   type PromoteLink,
   type SemanticGroup,
   type StanceTarget,
@@ -36,7 +48,9 @@ export type {
   CollapsedArgument,
   ManualEdge,
   OperationRecord,
+  OperationRequest,
   PromoteLink,
+  ResultProgress,
   SemanticGroup,
   StanceTarget,
   ThemeNode,
@@ -106,25 +120,24 @@ function normalizePayload(payload: OperationResultPayload | null): void {
   }
 }
 
-export interface OperationRequest {
-  corpusId: string;
-  operationType: OperationType;
-  label: string;
-  hint?: string;
-  argumentIds: string[];
-  authoredClaims?: { id: string; text: string }[];
-  pillIds?: string[];
-  materializeChain?: boolean;
-}
-
 type ResultPatch = Partial<
-  Pick<WorkspaceResult, "text" | "reasoning" | "citationMap" | "payload" | "status">
+  Pick<
+    WorkspaceResult,
+    "text" | "reasoning" | "citationMap" | "payload" | "status" | "progress" | "error"
+  >
 >;
+
+interface QueuedOperation {
+  corpusId: string;
+  request: OperationRequest;
+}
 
 interface WorkspaceState {
   workspaces: Record<string, Workspace>;
-  operationQueue: OperationRequest[];
-  requestOperation: (request: OperationRequest) => void;
+  histories: Record<string, WorkspaceHistory>;
+  operationQueue: QueuedOperation[];
+  saveFailed: boolean;
+  requestOperation: (corpusId: string, request: OperationRequest) => void;
   dequeueOperation: () => void;
   addNodes: (corpusId: string, inputs: WorkspaceNodeInput[]) => void;
   addCluster: (corpusId: string, inputs: WorkspaceNodeInput[]) => void;
@@ -173,60 +186,93 @@ interface WorkspaceState {
   addResult: (corpusId: string, result: Omit<WorkspaceResult, "id">) => string;
   updateResult: (corpusId: string, id: string, patch: ResultPatch) => void;
   curateResult: (corpusId: string, id: string, payload: StancePayload) => void;
+  followCuration: (corpusId: string, id: string, payload: StancePayload) => void;
   setStance: (corpusId: string, target: StanceTarget, stance: EvidenceStance) => void;
   moveResult: (corpusId: string, id: string, x: number, y: number) => void;
+  stopResult: (corpusId: string, id: string) => void;
   removeResult: (corpusId: string, id: string) => void;
   clear: (corpusId: string) => void;
+  undo: (corpusId: string) => void;
+  redo: (corpusId: string) => void;
 }
 
-function ensureWorkspace(state: WorkspaceState, corpusId: string): Workspace {
-  const existing = state.workspaces[corpusId];
-  if (existing) return existing;
-  const created = emptyWorkspace();
-  state.workspaces[corpusId] = created;
-  return created;
-}
-
-function recordedResult(ws: Workspace, id: string): WorkspaceResult | undefined {
-  for (const record of ws.log) {
-    if (record.name === "RECORD" && record.params.result.id === id) return record.params.result;
-  }
-}
-
-function dispatch(state: WorkspaceState, corpusId: string, record: OperationRecord): boolean {
-  const ws = ensureWorkspace(state, corpusId);
-  if (!applyOperation(ws, record)) return false;
-  ws.log.push(record);
-  return true;
+function dispatch(ws: Workspace, record: OperationRecord): void {
+  if (applyOperation(ws, record)) ws.log.push(record);
 }
 
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
-    immer((set) => {
+    (set, get) => {
+      const openSteps = new Set<string>();
+
+      const isNewStep = (corpusId: string) => {
+        if (openSteps.has(corpusId)) return false;
+        openSteps.add(corpusId);
+        queueMicrotask(() => openSteps.delete(corpusId));
+        return true;
+      };
+
+      const amend = (corpusId: string, mutate: (ws: Workspace) => Workspace | void) => {
+        const before = get().workspaces[corpusId] ?? emptyWorkspace();
+        const after = produce(before, mutate);
+        if (after === before) return null;
+        set((state) => ({ workspaces: { ...state.workspaces, [corpusId]: after } }));
+        return before;
+      };
+
+      const edit = (corpusId: string, mutate: (ws: Workspace) => Workspace | void) => {
+        const before = amend(corpusId, mutate);
+        if (!before || !isNewStep(corpusId)) return;
+        set(({ histories }) => ({
+          histories: {
+            ...histories,
+            [corpusId]: recordStep(histories[corpusId] ?? EMPTY_HISTORY, before),
+          },
+        }));
+      };
+
       const apply = <N extends OperationName>(
         corpusId: string,
         name: N,
         params: OperationParams[N],
         actor: "analyst" | "agent" = "analyst",
       ) =>
-        set(
-          (state) =>
-            void dispatch(state, corpusId, operationRecord(name, actor, params) as OperationRecord),
+        edit(corpusId, (ws) =>
+          dispatch(ws, operationRecord(name, actor, params) as OperationRecord),
         );
+
+      const curate = (id: string, payload: StancePayload) => (ws: Workspace) => {
+        const result = ws.results.find((r) => r.id === id);
+        if (!result) return;
+        for (const record of curationRecords(id, result.payload, payload)) dispatch(ws, record);
+      };
+
+      const travel = (
+        corpusId: string,
+        step: (history: WorkspaceHistory, current: Workspace) => Restored | null,
+      ) =>
+        set(({ workspaces, histories }) => {
+          const restored = step(
+            histories[corpusId] ?? EMPTY_HISTORY,
+            workspaces[corpusId] ?? emptyWorkspace(),
+          );
+          if (!restored) return {};
+          return {
+            workspaces: { ...workspaces, [corpusId]: restored.workspace },
+            histories: { ...histories, [corpusId]: restored.history },
+          };
+        });
 
       return {
         workspaces: {},
+        histories: {},
         operationQueue: [],
+        saveFailed: false,
 
-        requestOperation: (request) =>
-          set((state) => {
-            state.operationQueue.push(request);
-          }),
+        requestOperation: (corpusId, request) =>
+          set((state) => ({ operationQueue: [...state.operationQueue, { corpusId, request }] })),
 
-        dequeueOperation: () =>
-          set((state) => {
-            state.operationQueue.shift();
-          }),
+        dequeueOperation: () => set((state) => ({ operationQueue: state.operationQueue.slice(1) })),
 
         addNodes: (corpusId, inputs) =>
           apply(corpusId, "MATERIALIZE", {
@@ -253,12 +299,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         },
 
         moveNode: (corpusId, id, x, y) =>
-          set((state) => {
-            const node = state.workspaces[corpusId]?.nodes.find((n) => n.id === id);
-            if (node) {
-              node.x = x;
-              node.y = y;
-            }
+          edit(corpusId, (ws) => {
+            const node = ws.nodes.find((n) => n.id === id);
+            if (node) Object.assign(node, { x, y });
           }),
 
         updateNodeText: (corpusId, id, text) => apply(corpusId, "AUTHOR", { id, text }),
@@ -293,44 +336,29 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           apply(corpusId, "MATERIALIZE", { theme: { groupId, ...position } }),
 
         moveThemeNode: (corpusId, groupId, x, y) =>
-          set((state) => {
-            const node = state.workspaces[corpusId]?.themeNodes.find((t) => t.groupId === groupId);
-            if (node) {
-              node.x = x;
-              node.y = y;
-            }
+          edit(corpusId, (ws) => {
+            const node = ws.themeNodes.find((t) => t.groupId === groupId);
+            if (node) Object.assign(node, { x, y });
           }),
 
         removeThemeNode: (corpusId, groupId) =>
           apply(corpusId, "DELETE", { themeGroupId: groupId }),
 
-        collapseArgument: (corpusId, argumentId, position) =>
-          set((state) => {
-            const ws = ensureWorkspace(state, corpusId);
+        collapseArgument: (corpusId, argumentId, { x, y }) =>
+          edit(corpusId, (ws) => {
             if (ws.collapsedArguments.some((c) => c.argumentId === argumentId)) return;
-            ws.collapsedArguments.push({
-              argumentId,
-              x: position.x,
-              y: position.y,
-              originX: position.x,
-              originY: position.y,
-            });
+            ws.collapsedArguments.push({ argumentId, x, y, originX: x, originY: y });
           }),
 
         expandArgument: (corpusId, argumentId, shiftNodeIds) =>
-          set((state) => {
-            const ws = state.workspaces[corpusId];
-            const entry = ws?.collapsedArguments.find((c) => c.argumentId === argumentId);
-            if (!ws || !entry) return;
-            const dx = entry.x - entry.originX;
-            const dy = entry.y - entry.originY;
-            if (dx !== 0 || dy !== 0) {
-              const shift = new Set(shiftNodeIds);
-              for (const node of ws.nodes) {
-                if (!shift.has(node.id)) continue;
-                node.x += dx;
-                node.y += dy;
-              }
+          edit(corpusId, (ws) => {
+            const entry = ws.collapsedArguments.find((c) => c.argumentId === argumentId);
+            if (!entry) return;
+            const shift = new Set(shiftNodeIds);
+            for (const node of ws.nodes) {
+              if (!shift.has(node.id)) continue;
+              node.x += entry.x - entry.originX;
+              node.y += entry.y - entry.originY;
             }
             ws.collapsedArguments = ws.collapsedArguments.filter(
               (c) => c.argumentId !== argumentId,
@@ -338,14 +366,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           }),
 
         moveCollapsedArgument: (corpusId, argumentId, x, y) =>
-          set((state) => {
-            const entry = state.workspaces[corpusId]?.collapsedArguments.find(
-              (c) => c.argumentId === argumentId,
-            );
-            if (entry) {
-              entry.x = x;
-              entry.y = y;
-            }
+          edit(corpusId, (ws) => {
+            const entry = ws.collapsedArguments.find((c) => c.argumentId === argumentId);
+            if (entry) Object.assign(entry, { x, y });
           }),
 
         addResult: (corpusId, result) => {
@@ -355,12 +378,11 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         },
 
         updateResult: (corpusId, id, patch) =>
-          set((state) => {
-            const ws = state.workspaces[corpusId];
-            const result = ws?.results.find((r) => r.id === id);
-            if (!ws || !result) return;
+          void amend(corpusId, (ws) => {
+            const result = ws.results.find((r) => r.id === id);
+            if (!result) return;
+            const recorded = recordedResults(ws).get(id);
             Object.assign(result, patch);
-            const recorded = recordedResult(ws, id);
             if (recorded) Object.assign(recorded, patch);
             if (patch.status === "done") {
               result.narrationSignature = verdictSignature((recorded ?? result).payload);
@@ -368,14 +390,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             }
           }),
 
-        curateResult: (corpusId, id, payload) =>
-          set((state) => {
-            const result = state.workspaces[corpusId]?.results.find((r) => r.id === id);
-            if (!result) return;
-            for (const record of curationRecords(id, result.payload, payload)) {
-              dispatch(state, corpusId, record);
-            }
-          }),
+        curateResult: (corpusId, id, payload) => edit(corpusId, curate(id, payload)),
+
+        followCuration: (corpusId, id, payload) => void amend(corpusId, curate(id, payload)),
 
         setStance: (corpusId, target, stance) =>
           stance === "neutral"
@@ -383,35 +400,39 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             : apply(corpusId, "OVERRIDE", { ...target, stance }),
 
         moveResult: (corpusId, id, x, y) =>
-          set((state) => {
-            const result = state.workspaces[corpusId]?.results.find((r) => r.id === id);
-            if (result) {
-              result.x = x;
-              result.y = y;
-            }
+          edit(corpusId, (ws) => {
+            const result = ws.results.find((r) => r.id === id);
+            if (result) Object.assign(result, { x, y });
           }),
+
+        stopResult: (corpusId, id) => {
+          const result = get().workspaces[corpusId]?.results.find((r) => r.id === id);
+          if (result?.status !== "running") return;
+          const { status, progress } = settled(result);
+          get().updateResult(corpusId, id, { status, progress });
+        },
 
         removeResult: (corpusId, id) => apply(corpusId, "DELETE", { resultId: id }),
 
-        clear: (corpusId) =>
-          set((state) => {
-            if (state.workspaces[corpusId]) state.workspaces[corpusId] = emptyWorkspace();
-          }),
+        clear: (corpusId) => edit(corpusId, () => emptyWorkspace()),
+
+        undo: (corpusId) => travel(corpusId, stepBack),
+
+        redo: (corpusId) => travel(corpusId, stepForward),
       };
-    }),
+    },
     {
       name: "groundwork-workspaces",
       version: 12,
+      storage: indexedDbStorage<Pick<WorkspaceState, "workspaces">>(() =>
+        useWorkspaceStore.setState({ saveFailed: true }),
+      ),
       partialize: (state) => ({ workspaces: state.workspaces }),
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         for (const ws of Object.values(state.workspaces)) {
-          for (const result of ws.results) {
-            normalizePayload(result.payload);
-            if (result.status === "running") {
-              result.status = result.payload ? "done" : "error";
-            }
-          }
+          for (const result of ws.results) normalizePayload(result.payload);
+          ws.results = ws.results.map(settled);
         }
       },
       migrate: (persisted) => {
@@ -446,3 +467,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     },
   ),
 );
+
+export function useWorkspaceHydrated(): boolean {
+  return useSyncExternalStore(
+    useWorkspaceStore.persist.onFinishHydration,
+    useWorkspaceStore.persist.hasHydrated,
+  );
+}

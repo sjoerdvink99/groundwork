@@ -1,12 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { EvidencePayload } from "@/lib/types";
 import { applyOperation, emptyWorkspace, type WorkspaceResult } from "../workspace-ops";
 import { useWorkspaceStore } from "../workspace-store";
-
-vi.hoisted(() => {
-  const localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-  vi.stubGlobal("window", { localStorage });
-});
 
 const CORPUS = "corpus";
 
@@ -49,7 +44,7 @@ function replay() {
 }
 
 describe("workspace store", () => {
-  beforeEach(() => useWorkspaceStore.setState({ workspaces: {} }));
+  beforeEach(() => useWorkspaceStore.setState({ workspaces: {}, histories: {} }));
 
   it("replays to the live state when evidence is curated while narration streams", () => {
     const store = useWorkspaceStore.getState();
@@ -78,5 +73,105 @@ describe("workspace store", () => {
     for (let i = 0; i < 600; i += 1) store.addAuthored(CORPUS, "claim", `claim ${i}`);
     expect(workspace().log).toHaveLength(600);
     expect(replay().nodes).toEqual(workspace().nodes);
+  });
+});
+
+describe("undo and redo", () => {
+  beforeEach(() => useWorkspaceStore.setState({ workspaces: {}, histories: {} }));
+
+  const store = () => useWorkspaceStore.getState();
+  const nextEvent = () => Promise.resolve();
+
+  it("treats everything changed in one event as one step", async () => {
+    const claim = store().addAuthored(CORPUS, "claim", "claim");
+    const note = store().addAuthored(CORPUS, "grounds", "note");
+    await nextEvent();
+    const before = workspace();
+    store().removeNode(CORPUS, claim);
+    store().removeNode(CORPUS, note);
+
+    store().undo(CORPUS);
+    expect(workspace()).toEqual(before);
+    store().undo(CORPUS);
+    expect(workspace().nodes).toEqual([]);
+  });
+
+  it("replays to the visible state after undo and redo", async () => {
+    store().addAuthored(CORPUS, "claim", "first");
+    await nextEvent();
+    store().addAuthored(CORPUS, "claim", "second");
+    store().undo(CORPUS);
+    expect(replay().nodes).toEqual(workspace().nodes);
+    expect(workspace().nodes).toHaveLength(1);
+    store().redo(CORPUS);
+    expect(replay().nodes).toEqual(workspace().nodes);
+    expect(workspace().nodes).toHaveLength(2);
+  });
+
+  it("drops the redo path when the analyst edits again", async () => {
+    store().addAuthored(CORPUS, "claim", "first");
+    await nextEvent();
+    store().undo(CORPUS);
+    store().addAuthored(CORPUS, "claim", "other");
+    store().redo(CORPUS);
+    expect(workspace().nodes.map((n) => n.text)).toEqual(["other"]);
+  });
+
+  it("brings a cleared canvas back", async () => {
+    store().addAuthored(CORPUS, "claim", "kept");
+    await nextEvent();
+    store().clear(CORPUS);
+    expect(workspace().nodes).toEqual([]);
+    store().undo(CORPUS);
+    expect(workspace().nodes[0].text).toBe("kept");
+  });
+
+  it("ignores a move that goes nowhere", async () => {
+    const id = store().addAuthored(CORPUS, "claim", "still", { x: 1, y: 2 });
+    await nextEvent();
+    store().moveNode(CORPUS, id, 1, 2);
+    expect(store().histories[CORPUS].past).toHaveLength(1);
+  });
+
+  it("keeps what the agent wrote since the undone edit", async () => {
+    const id = store().addResult(CORPUS, runningResult());
+    await nextEvent();
+    store().addAuthored(CORPUS, "claim", "written during the run");
+    store().updateResult(CORPUS, id, { payload: payload() });
+    store().updateResult(CORPUS, id, { text: "Done.", status: "done" });
+
+    store().undo(CORPUS);
+    expect(workspace().nodes).toEqual([]);
+    expect(workspace().results[0]).toMatchObject({ text: "Done.", status: "done" });
+    expect(workspace().results[0].payload).toEqual(payload());
+    expect(replay().results).toEqual(workspace().results);
+  });
+
+  it("undoes a stance together with the pill removal that caused it", async () => {
+    const id = store().addResult(CORPUS, runningResult());
+    store().updateResult(CORPUS, id, { payload: payload(), status: "done" });
+    const note = store().addAuthored(CORPUS, "grounds", "note");
+    await nextEvent();
+    store().removeNode(CORPUS, note);
+    await nextEvent();
+    const current = workspace().results[0].payload as EvidencePayload;
+    store().followCuration(CORPUS, id, {
+      ...current,
+      supporting: [],
+      neutral: [{ ...current.supporting[0], stance: "neutral", off_canvas: true }],
+    });
+    expect((workspace().results[0].payload as EvidencePayload).supporting).toEqual([]);
+
+    store().undo(CORPUS);
+    expect(workspace().nodes).toHaveLength(1);
+    expect(workspace().results[0].payload).toEqual(payload());
+  });
+
+  it("brings back a run that was removed while running as stopped", async () => {
+    const id = store().addResult(CORPUS, runningResult());
+    await nextEvent();
+    store().removeResult(CORPUS, id);
+    store().undo(CORPUS);
+    expect(workspace().results[0]).toMatchObject({ status: "stopped" });
   });
 });

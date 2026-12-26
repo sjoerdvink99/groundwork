@@ -1,23 +1,24 @@
 import { memo, useState } from "react";
 import { type Node, type NodeProps } from "@xyflow/react";
-import { Loader2, Radar, X } from "lucide-react";
+import { Loader2, Radar } from "lucide-react";
 import { KindMark } from "@/components/KindMark";
 import { useWorkspaceNodeHover } from "@/lib/hover";
 import { useSelectionStore } from "@/stores/selection-store";
 import { AuthoredText } from "./AuthoredText";
 import { ConnectHandles } from "./ConnectHandles";
+import { FloatingMenuButton, NodeActions } from "./NodeActions";
 import type { DraftContextItem } from "./draft-api";
 import { AUTHORED_BORDER, IDENTITY_CHIP } from "./pill-style";
 import { gist, useZoomTier } from "./zoom-tier";
 
 const INK = "var(--color-primary)";
 
-export interface NoteImpactStats {
+interface NoteImpactStats {
   strengthens: number;
   weakens: number;
 }
 
-export interface NotePillData extends Record<string, unknown> {
+interface NotePillData extends Record<string, unknown> {
   label: string;
   text: string;
   running: boolean;
@@ -70,6 +71,7 @@ function NotePillComponent({ id, data, selected }: NodeProps<NoteFlowNode>) {
       }}
     >
       <ConnectHandles color={INK} />
+      {tier === "min" && <FloatingMenuButton />}
 
       {tier === "min" ? (
         <div className="px-3 py-2">
@@ -98,23 +100,14 @@ function NotePillComponent({ id, data, selected }: NodeProps<NoteFlowNode>) {
               evidence note
             </span>
             {data.impact && <ImpactChip impact={data.impact} />}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                data.onRemove(id);
-              }}
-              className="nodrag ml-auto rounded p-0.5 text-muted-foreground/50 opacity-0 transition-all hover:bg-accent hover:text-foreground group-hover:opacity-100"
-              title="Remove evidence note"
-            >
-              <X size={11} />
-            </button>
+            <NodeActions removeTitle="Remove evidence note" onRemove={() => data.onRemove(id)} />
           </div>
 
           <AuthoredText
             kind="grounds"
             label="evidence note"
             text={data.text}
-            placeholder="Record new evidence — a finding, report, or observation…"
+            placeholder="Record a finding, report, or observation…"
             context={data.draftContext}
             editing={editing}
             readClassName={

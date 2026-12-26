@@ -172,7 +172,7 @@ export function CorpusContextSheet({
                     setCustomInstructions(e.target.value.slice(0, CUSTOM_INSTRUCTIONS_MAX))
                   }
                   rows={5}
-                  placeholder="Additional instructions for argument extraction — e.g. how to handle hedge phrases, which component types to prioritise, domain-specific terminology."
+                  placeholder="More instructions for extraction, such as how to treat hedged statements, which components matter most, or terms used in your field."
                   className="w-full resize-none rounded-md border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-primary"
                 />
                 <p className="text-right text-[10px] text-muted-foreground">

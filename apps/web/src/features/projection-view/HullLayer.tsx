@@ -52,7 +52,7 @@ export function HullLayer({
                 onContextMenu(hull.id, e.clientX, e.clientY);
               }}
             >
-              <title>{`${hull.label} — ${hull.count} node${hull.count === 1 ? "" : "s"} · click to select, double-click to rename, right-click for more`}</title>
+              <title>{`${hull.label} · ${hull.count} node${hull.count === 1 ? "" : "s"} · click to select, double-click to rename, right-click for more`}</title>
               <rect
                 x={hull.labelX - hull.labelWidth}
                 y={hull.labelY - HULL_LABEL_HIT_HEIGHT / 2}

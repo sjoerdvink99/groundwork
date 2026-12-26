@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from "react";
 import { useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
-import { Crown, Loader2, Scale, Search, X } from "lucide-react";
+import { Crown, Loader2, Scale, Search } from "lucide-react";
 import { KindMark } from "@/components/KindMark";
 import { useWorkspaceNodeHover } from "@/lib/hover";
 import { useSelectionStore } from "@/stores/selection-store";
@@ -8,6 +8,7 @@ import type { Assessment } from "@/stores/workspace-store";
 import { AssessmentBadge } from "./ToulminPill";
 import { AuthoredText } from "./AuthoredText";
 import { ConnectHandles } from "./ConnectHandles";
+import { FloatingMenuButton, NodeActions } from "./NodeActions";
 import type { DraftContextItem } from "./draft-api";
 import { SupportTally } from "./glyphs";
 import { tallyTier } from "@/features/agent/cards/stance";
@@ -21,7 +22,7 @@ const OVERVIEW = 108;
 const TALLY_FONT = 15;
 const TALLY_MAX_SCALE = 1.8;
 
-export interface ClaimPillData extends Record<string, unknown> {
+interface ClaimPillData extends Record<string, unknown> {
   label: string;
   text: string;
   weighable: boolean;
@@ -63,7 +64,7 @@ function LeadCrown({ margin, size }: { margin: number; size: number }) {
   return (
     <span
       className="inline-flex shrink-0"
-      title={`Leading claim — ${margin} more supporting than the next claim`}
+      title={`Leading claim, ${margin} ahead of the next claim`}
     >
       <Crown size={size} style={{ color: "var(--color-backing)" }} aria-label="Leading claim" />
     </span>
@@ -181,6 +182,7 @@ function ClaimPillComponent({ id, data, selected }: NodeProps<ClaimFlowNode>) {
       }}
     >
       <ConnectHandles color={INK} />
+      {tier === "min" && <FloatingMenuButton />}
 
       {tier === "min" ? (
         <div className="px-3 py-2">
@@ -216,16 +218,7 @@ function ClaimPillComponent({ id, data, selected }: NodeProps<ClaimFlowNode>) {
             </span>
             {data.leadMargin !== null && <LeadCrown margin={data.leadMargin} size={11} />}
             {data.assessment && <AssessmentBadge assessment={data.assessment} size={11} />}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                data.onRemove(id);
-              }}
-              className="nodrag ml-auto rounded p-0.5 text-muted-foreground/50 opacity-0 transition-all hover:bg-accent hover:text-foreground group-hover:opacity-100"
-              title="Remove claim"
-            >
-              <X size={11} />
-            </button>
+            <NodeActions removeTitle="Remove claim" onRemove={() => data.onRemove(id)} />
           </div>
 
           <AuthoredText

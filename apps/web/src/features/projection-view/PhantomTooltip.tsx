@@ -54,7 +54,7 @@ export function PhantomTooltip({ phantom, clientX, clientY }: Props) {
       {phantom.neighbors.length > 0 && (
         <div className="space-y-1.5 border-t px-3 py-2.5">
           <p className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-            Nearest in corpus — why it sits here
+            Placed here because these are nearest
           </p>
           {phantom.neighbors.slice(0, 3).map((n) => (
             <div key={n.component_id} className="flex items-start gap-2">

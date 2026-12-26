@@ -6,13 +6,13 @@ import type {
   WeighPayload,
 } from "@/lib/types";
 
-export interface StanceBuckets {
+interface StanceBuckets {
   supporting: EvidencePiece[];
   opposing: EvidencePiece[];
   neutral?: EvidencePiece[];
 }
 
-export interface ClaimEvidence {
+interface ClaimEvidence {
   id: string;
   text: string;
   pieces: EvidencePiece[];

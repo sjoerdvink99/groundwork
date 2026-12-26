@@ -3,7 +3,7 @@ from typing import cast
 from uuid import UUID, uuid4
 
 from groundwork.agents.handles import HandleTable
-from groundwork.agents.operations import _compare_profiles, _compare_section
+from groundwork.agents.operations.analysis import _compare_profiles, _compare_section
 from groundwork.repositories.models import ArgumentModel
 
 

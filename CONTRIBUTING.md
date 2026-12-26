@@ -1,69 +1,55 @@
-# Contributing to Groundwork
+# Contributing
 
-## Development setup
+Follow the quick start in the [README](README.md) first. Local models are the default, so you do not
+need an API key.
 
-```bash
-# 1. Copy env and add your OpenAI key
-cp .env.example .env
-
-# 2. Start infrastructure
-make infra
-
-# 3. Install all dependencies
-make setup
-
-# 4. Run database migrations
-make db-migrate
-
-# 5. Start development servers
-make dev
-```
-
-## Code conventions
-
-**Python**
-- No comments or docstrings — names and structure must be self-documenting
-- Strict type annotations on all functions and variables
-- Ruff for formatting and linting (`make format`, `make lint`)
-- Line length: 100 characters
-
-**TypeScript**
-- No `any` types
-- No comments unless the logic is genuinely non-obvious
-- ESLint + Prettier enforced (`bun --filter '@groundwork/web' lint`)
-- Prefer `async/await` over promise chains
-
-## Architecture layer rules
-
-| Layer | Responsibility |
-|---|---|
-| `routes/` | HTTP only — parse request, call service, return response |
-| `services/` | Business logic — orchestrate repos, no DB/HTTP knowledge |
-| `domain/` | Core types — Pydantic models, enums, Protocol ABCs |
-| `repositories/` | Data access only — SQLAlchemy + Qdrant queries |
-| `infrastructure/` | Connection lifecycle only |
-
-Do not import upward through the layers (e.g. no service importing from routes).
-
-## PR process
-
-1. Branch off `main`: `git checkout -b feat/your-feature`
-2. Make changes, run `make lint` and `make test` locally
-3. Open a PR with a clear summary of what changed and why
-4. All CI checks must pass before merge
-
-## Running tests
+## Before you open a pull request
 
 ```bash
-make test           # all tests
-make test-shared    # shared package only
-make test-api       # API only
-make test-worker    # worker only
-make test-web       # frontend only
+make lint
+make typecheck
+make test
 ```
 
-## Reporting issues
+`make test-shared`, `make test-api`, `make test-worker`, and `make test-web` run one suite each.
+`make format` fixes formatting. `make install-hooks` runs the checks before each commit.
 
-Use the GitHub issue templates:
-- **Bug report** — for unexpected behavior
-- **Feature request** — for new functionality or improvements
+1. Create a branch from `main`.
+2. Keep the change small and add tests for new behavior.
+3. Update the document in `docs/` that describes what you changed.
+4. Explain what changed and why in the pull request.
+
+## Code style
+
+- Write no comments or docstrings. Use clear names and small functions.
+- Type everything. TypeScript code has no `any`.
+- Remove code that is no longer used.
+- Use the design tokens in the web app. Do not write raw colors.
+
+## Where code goes
+
+| Backend folder | Holds |
+| --- | --- |
+| `routes/` | HTTP handling |
+| `services/` | Application logic |
+| `agents/` | Model operations and the checks on their output |
+| `domain/` | Types |
+| `repositories/` | Database and vector queries |
+| `infrastructure/` | Connections |
+
+Frontend code lives in `apps/web/src/features`, with one folder per feature. Shared state lives in
+`apps/web/src/stores`.
+
+## Common changes
+
+**Add an agent operation.** Add it to `OperationType` in `packages/shared`, write its function in
+`apps/api/groundwork/agents/operations`, and register it in that package's `__init__.py`. Then add
+its payload type, its card, and its menu entry in the web app. See [docs/agent.md](docs/agent.md).
+
+**Change the graph grammar.** Edit `packages/shared/groundwork_shared/grammar.py` and run
+`make grammar`. Read [docs/formalism.md](docs/formalism.md) first. The set of node kinds and
+operations is meant to stay closed.
+
+## Report a problem
+
+Open an issue on GitHub. Say what you did, what you expected, and what happened.

@@ -15,7 +15,7 @@ import type {
   WorkspaceResult,
 } from "@/stores/workspace-store";
 
-export interface BriefInput {
+interface BriefInput {
   corpusName: string;
   nodes: WorkspaceNode[];
   results: WorkspaceResult[];
@@ -195,7 +195,7 @@ function derivationLines(log: OperationRecord[]): string[] {
   const shown = log.slice(-LOG_DISPLAY_LIMIT);
   const lines = [
     "",
-    "## Appendix — derivation log",
+    "## Appendix: derivation log",
     "",
     `Every element of this brief traces to one of ${log.length} logged operations${
       log.length > shown.length ? ` (last ${shown.length} shown)` : ""
@@ -316,7 +316,7 @@ export function buildBrief(input: BriefInput): string {
   });
 
   const out: string[] = [
-    `# ${frame.title} — ${corpusName}`,
+    `# ${frame.title}: ${corpusName}`,
     "",
     `*${date} · ${authoredClaims.length} claim${authoredClaims.length === 1 ? "" : "s"} under test · ${evidenceNotes.length} analyst evidence note${evidenceNotes.length === 1 ? "" : "s"} · ${findings.length} finding${findings.length === 1 ? "" : "s"}*`,
   ];
@@ -333,7 +333,7 @@ export function buildBrief(input: BriefInput): string {
     );
     out.push("", `## ${frame.claims}`);
     for (const claim of ranked) {
-      out.push("", `### ${labels.get(claim.id) ?? "C"} — ${clean(claim.text)}`);
+      out.push("", `### ${labels.get(claim.id) ?? "C"}: ${clean(claim.text)}`);
       const grounding = groundings.get(claim.id);
       if (!grounding) {
         out.push("", "Not yet weighed against the corpus.");
@@ -365,7 +365,7 @@ export function buildBrief(input: BriefInput): string {
   if (evidenceNotes.length > 0) {
     out.push("", `## ${frame.evidence}`);
     for (const note of evidenceNotes) {
-      out.push("", `### ${labels.get(note.id) ?? "E"} — ${clean(note.text)}`);
+      out.push("", `### ${labels.get(note.id) ?? "E"}: ${clean(note.text)}`);
       const impact = impacts.get(note.id);
       if (impact?.note.text === note.text) out.push("", ...impactLines(impact));
       else out.push("", "Impact not yet traced.");
@@ -377,7 +377,7 @@ export function buildBrief(input: BriefInput): string {
       "",
       `## ${frame.themes}`,
       "",
-      "How the corpus was organized in the spaces — these themes shaped retrieval and stance judgement.",
+      "How the corpus was organized in the spaces. These themes shaped retrieval and stance judgment.",
       "",
       "| Theme | Space | Arguments |",
       "| --- | --- | --- |",

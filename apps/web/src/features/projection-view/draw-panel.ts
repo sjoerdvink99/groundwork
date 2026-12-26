@@ -36,7 +36,7 @@ interface NodeStyle {
   fill?: string;
 }
 
-export interface PanelScene {
+interface PanelScene {
   space: string;
   nodes: ProjectedNode[];
   phantoms: PhantomNode[];

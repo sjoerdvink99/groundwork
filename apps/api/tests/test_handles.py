@@ -2,7 +2,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Any, cast
 
-from groundwork.agents.handles import build_handle_table, validate_handles
+from groundwork.agents.handles import build_handle_table
 from groundwork.repositories.models import ArgumentModel
 
 
@@ -66,22 +66,6 @@ def test_numbers_are_per_argument():
     table = build_handle_table([a, b])
     assert table.handles["A1.W"].number == 1
     assert table.handles["A2.W"].number == 2
-
-
-def test_validate_handles_keeps_valid_drops_invalid():
-    arg = _argument()
-    table = build_handle_table([arg])
-    text = "Strong claim [A1.C] rests on a warrant [A1.W], but [A9.Z] is fabricated and [A1] holds."
-    cited = validate_handles(text, table)
-    handles = [c.handle for c in cited]
-    assert handles == ["A1.C", "A1.W", "A1"]
-
-
-def test_validate_handles_is_case_insensitive_and_deduped():
-    arg = _argument()
-    table = build_handle_table([arg])
-    cited = validate_handles("[a1.w] and again [A1.W]", table)
-    assert [c.handle for c in cited] == ["A1.W"]
 
 
 def test_to_payload_shape():

@@ -8,7 +8,7 @@ export interface PlotRect {
   bottom: number;
 }
 
-export interface PlacedGroupLabel {
+interface PlacedGroupLabel {
   key: string;
   text: string;
   count: number;
@@ -18,7 +18,7 @@ export interface PlacedGroupLabel {
   width: number;
 }
 
-export interface PlacedGist {
+interface PlacedGist {
   id: string;
   text: string;
   sx: number;
@@ -26,7 +26,7 @@ export interface PlacedGist {
   anchor: "start" | "end";
 }
 
-export interface LabelLayout {
+interface LabelLayout {
   groups: PlacedGroupLabel[];
   gists: PlacedGist[];
   groupOpacity: number;

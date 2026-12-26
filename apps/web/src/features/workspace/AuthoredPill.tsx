@@ -1,12 +1,12 @@
 import { memo, useState } from "react";
 import { type Node, type NodeProps } from "@xyflow/react";
-import { X } from "lucide-react";
 import { KindMark } from "@/components/KindMark";
 import type { ToulminComponentType } from "@/lib/types";
 import { useWorkspaceNodeHover } from "@/lib/hover";
 import { useSelectionStore } from "@/stores/selection-store";
 import { AuthoredText } from "./AuthoredText";
 import { ConnectHandles } from "./ConnectHandles";
+import { FloatingMenuButton, NodeActions } from "./NodeActions";
 import type { DraftContextItem } from "./draft-api";
 import { GlyphToken } from "./glyphs";
 import { AUTHORED_BORDER, IDENTITY_CHIP } from "./pill-style";
@@ -33,7 +33,7 @@ const META: Record<AuthoredComponentType, { label: string; placeholder: string }
   },
 };
 
-export interface AuthoredPillData extends Record<string, unknown> {
+interface AuthoredPillData extends Record<string, unknown> {
   label: string;
   text: string;
   componentType: ToulminComponentType;
@@ -71,6 +71,7 @@ function AuthoredPillComponent({ id, data, selected }: NodeProps<AuthoredFlowNod
       }}
     >
       <ConnectHandles color={color} />
+      {(tier === "overview" || tier === "min") && <FloatingMenuButton />}
 
       {tier === "overview" ? (
         <div className="flex flex-col items-center">
@@ -102,16 +103,7 @@ function AuthoredPillComponent({ id, data, selected }: NodeProps<AuthoredFlowNod
             <span className="text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
               {meta.label}
             </span>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                data.onRemove(id);
-              }}
-              className="nodrag ml-auto rounded p-0.5 text-muted-foreground/50 opacity-0 transition-all hover:bg-accent hover:text-foreground group-hover:opacity-100"
-              title={`Remove ${meta.label}`}
-            >
-              <X size={11} />
-            </button>
+            <NodeActions removeTitle={`Remove ${meta.label}`} onRemove={() => data.onRemove(id)} />
           </div>
 
           <AuthoredText

@@ -53,7 +53,7 @@ function StanceCell({
         color: `var(${v})`,
         background: `color-mix(in oklch, var(${v}) ${intensity}%, transparent)`,
       }}
-      title={`${cell.stance === "support" ? "supports" : cell.stance === "attack" ? "opposes" : "neutral"} — click to override`}
+      title={`${cell.stance === "support" ? "supports" : cell.stance === "attack" ? "opposes" : "neutral"}. Click to override.`}
     >
       {STANCE_SYMBOL[cell.stance]}
     </button>
@@ -175,8 +175,7 @@ export function WeighMatrix({
       </div>
       <p className="flex items-center gap-1 pt-1 text-[8.5px] leading-relaxed text-muted-foreground/60">
         <Diamond size={8} fill="currentColor" className="text-muted-foreground" />
-        diagnostic — separates the claims it supports from those it opposes. Click a cell to
-        override its stance.
+        diagnostic. It supports one claim and opposes another. Click a cell to override its stance.
       </p>
     </div>
   );

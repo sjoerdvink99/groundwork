@@ -53,7 +53,7 @@ export function AxisControl({ axis, current, options, onSelect, openUp, classNam
           setOpen((v) => !v);
         }}
         onMouseDown={(e) => e.stopPropagation()}
-        title={`${axis.toUpperCase()} axis — ${label}`}
+        title={`${axis.toUpperCase()} axis: ${label}`}
         style={
           axis === "y" ? { writingMode: "vertical-rl", transform: "rotate(180deg)" } : undefined
         }
@@ -116,7 +116,7 @@ export function ColorControl({ current, options, onSelect, openUp, className }: 
           setOpen((v) => !v);
         }}
         onMouseDown={(e) => e.stopPropagation()}
-        title={`Color by — ${label}`}
+        title={`Color by: ${label}`}
         className={`inline-flex items-center gap-1 rounded-md border bg-card/85 px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground shadow-sm backdrop-blur transition-colors hover:text-foreground ${
           open || active ? "text-foreground" : ""
         }`}
@@ -129,7 +129,7 @@ export function ColorControl({ current, options, onSelect, openUp, className }: 
               : MARK_INK,
           }}
         />
-        <span className="max-w-[92px] truncate">{label}</span>
+        {active && <span className="max-w-[72px] truncate">{label}</span>}
       </button>
 
       {open && (
@@ -143,7 +143,7 @@ export function ColorControl({ current, options, onSelect, openUp, className }: 
               onSelect("none");
               setOpen(false);
             }}
-            title="No color — shape alone carries the component type"
+            title="No color. Shape shows the component type."
             className={`flex w-full items-center justify-between px-2.5 py-1 text-left text-[11px] transition-colors hover:bg-accent ${
               active ? "text-muted-foreground" : "font-semibold text-foreground"
             }`}

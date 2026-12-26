@@ -2,7 +2,7 @@
 
 _The paper-facing account of what Groundwork is as an interactive system: one thesis, one
 loop, a closed vocabulary of moves, and the invariants that make the moves compose. Derived
-from the implemented system (verified against `agents/operations.py`, `agents/hypothesis.py`,
+from the implemented system (verified against `agents/operations/`,
 `workspace-store.ts`, `WorkspaceCanvas.tsx`, `docs/agent.md`,
 `docs/scenarios.md`) — every mechanism named here exists in code (§9 records the fixes that
 made that true)._
@@ -188,7 +188,7 @@ every AI utterance a navigable link into this hierarchy rather than a reference 
 
 ### Canonical labels (use these verbatim in UI and paper)
 
-`Marshal evidence` (evidence) · `Weigh claims` (weigh) · `Trace impact` (impact) ·
+`Find evidence` (evidence) · `Weigh claims` (weigh) · `Trace impact` (impact) ·
 `Summarize` · `Trace inference` · `Compare` · `Detect gaps` · `Stability` ·
 `Find weaknesses` · `Generate claims` · `Generate rebuttals` · `Complete argument` ·
 `Test as claim` (promotion) · `Set aside` (what-if) · `Group as theme`.
@@ -396,25 +396,25 @@ a theoretical contribution — the contribution is the loop and its invariants.
 Three places where the implementation used to contradict this document; all are now fixed,
 and the paper can state each mechanism as fact.
 
-1. **`complete` now generates** (`operations.py`): gap detection is followed by a
+1. **`complete` now generates** (`agents/operations/generation.py`): gap detection is followed by a
    constrained LLM call drafting the missing component per gap (missing warrant → warrant,
    missing backing → backing, unaddressed rebuttal → scoping qualifier), payload
    `{"type": "complete", candidates, gaps}`, each candidate promotable to a typed authored
    pill (`CompleteCard`).
-2. **`rebuttal` now generates** (`operations.py`): after adversarial retrieval, an LLM
+2. **`rebuttal` now generates** (`agents/operations/generation.py`): after adversarial retrieval, an LLM
    proposes rebuttals at a declared attack level (claim / grounds / warrant), each naming
    its target handle and the counter-evidence handles that ground it, promotable to
    authored rebuttal pills (`RebuttalCard`). Generate is now symmetric: `claim` inverts
    structure, `rebuttal` attacks it, `complete` fills it. All three generators share the
    truncation-tolerant `extract_json_array` and pure, provider-free `coerce_*` validators.
-3. **The free-text path is gone** (`routing.py`, `runtime.py`, `tools/` deleted): routing
+3. **The free-text path is gone** (`agents/operations/__init__.py`): routing
    is the operation → narration-persona map, the runtime is operation-only, and there is
    no tool-calling loop, conversational mode, or conversation history. I1 is literally
    true: _every_ AI action is a typed operation on structure. (The paper's system section
    must drop the "grounded assistant / conversational agent" bullet accordingly.)
 4. `summarize` groups themes by **topic cluster label** (fallback: claim type), so the
    summary card's themes match the substrate's cluster labels.
-5. Operation labels are unified per §3's canonical vocabulary ("Marshal evidence"
+5. Operation labels are unified per §3's canonical vocabulary ("Find evidence"
    everywhere).
 
 A second pass hardened the substrate ↔ workbench ping-pong (I2/I4):

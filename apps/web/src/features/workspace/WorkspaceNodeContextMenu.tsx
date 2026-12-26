@@ -20,12 +20,13 @@ import {
   ContextMenuItem,
   ContextMenuLabel,
 } from "@/components/context-menu";
-import type { OperationDef } from "@/lib/operations";
 import type { ToulminComponentType } from "@/lib/types";
-import type { Assessment } from "@/stores/workspace-store";
+import type { Assessment, OperationRequest } from "@/stores/workspace-store";
 import { ASSESSMENT_STYLES } from "./assessments";
 import { OperationMenuItems } from "./OperationMenuItems";
+import type { CanvasActions } from "./canvas-actions";
 import type { CanvasNode } from "./canvas-node";
+import type { OperationTarget } from "./useNodeMenus";
 
 const ASSESSMENTS: Assessment[] = ["confirmed", "questioned", "rejected"];
 
@@ -111,62 +112,57 @@ interface Props {
   node: CanvasNode;
   x: number;
   y: number;
-  selectionCount: number;
-  operations: OperationDef[];
-  assessmentTargets: string[];
+  count: number;
+  operationTarget: OperationTarget | null;
   collapsibleCount: number;
+  actions: CanvasActions;
   onClose: () => void;
   onRemoveSelection: () => void;
   onOpenDetail: (argumentId: string, componentType: ToulminComponentType) => void;
-  onExpandArgument: (id: string) => void;
-  onCollapseArgument: (argumentId: string) => void;
-  onExpandCollapsed: (argumentId: string) => void;
+  onShowStructure: (id: string) => void;
+  onCollapse: (argumentId: string) => void;
+  onExpand: (argumentId: string) => void;
   onRemoveCollapsed: (argumentId: string) => void;
-  onRemoveNode: (id: string) => void;
-  onRemoveResult: (id: string) => void;
-  onRunOperation: (op: OperationDef) => void;
-  onRunEvidence: (id: string) => void;
-  onRunImpact: (id: string) => void;
-  onRunWeigh: () => void;
-  onSetAssessment: (componentId: string, assessment: Assessment | null) => void;
-  onPromoteClaim: (text: string) => void;
-  onSelectThemeMembers: (groupId: string) => void;
   onAddThemeMembers: (groupId: string) => void;
-  onSummarizeTheme: (groupId: string) => void;
-  onRemoveThemeNode: (groupId: string) => void;
-  onDissolveTheme: (groupId: string) => void;
+  onRunOperation: (request: OperationRequest) => void;
+  onSetAssessment: (componentId: string, assessment: Assessment | null) => void;
 }
 
 export function WorkspaceNodeContextMenu({
   node,
   x,
   y,
-  selectionCount,
-  operations,
-  assessmentTargets,
+  count,
+  operationTarget,
   collapsibleCount,
+  actions,
   onClose,
   onRemoveSelection,
   onOpenDetail,
-  onExpandArgument,
-  onCollapseArgument,
-  onExpandCollapsed,
+  onShowStructure,
+  onCollapse,
+  onExpand,
   onRemoveCollapsed,
-  onRemoveNode,
-  onRemoveResult,
-  onRunOperation,
-  onRunEvidence,
-  onRunImpact,
-  onRunWeigh,
-  onSetAssessment,
-  onPromoteClaim,
-  onSelectThemeMembers,
   onAddThemeMembers,
-  onSummarizeTheme,
-  onRemoveThemeNode,
-  onDissolveTheme,
+  onRunOperation,
+  onSetAssessment,
 }: Props) {
-  const multi = selectionCount > 1;
+  const multi = count > 1;
+  const operations = operationTarget && (
+    <OperationMenuItems
+      operations={operationTarget.operations}
+      onRun={(op) =>
+        run(() =>
+          onRunOperation({
+            operationType: op.type,
+            label: op.label,
+            argumentIds: operationTarget.argumentIds,
+            pillIds: operationTarget.pillIds,
+          }),
+        )
+      }
+    />
+  );
 
   function run(action: () => void) {
     action();
@@ -181,7 +177,7 @@ export function WorkspaceNodeContextMenu({
           destructive
           onSelect={() => run(multi ? onRemoveSelection : action)}
         >
-          {multi ? `Remove ${selectionCount} nodes` : label}
+          {multi ? `Remove ${count} nodes` : label}
         </ContextMenuItem>
       </ContextMenuGroup>
     );
@@ -192,7 +188,7 @@ export function WorkspaceNodeContextMenu({
       {node.type === "toulminPill" && (
         <>
           <ContextMenuHeader>
-            {multi ? `${selectionCount} components` : node.data.componentType}
+            {multi ? `${count} components` : node.data.componentType}
           </ContextMenuHeader>
           {!multi && (
             <ContextMenuGroup>
@@ -207,7 +203,7 @@ export function WorkspaceNodeContextMenu({
               {node.data.expandable > 0 && (
                 <ContextMenuItem
                   icon={<Network size={12} />}
-                  onSelect={() => run(() => onExpandArgument(node.id))}
+                  onSelect={() => run(() => onShowStructure(node.id))}
                 >
                   Show argument structure ({node.data.expandable})
                 </ContextMenuItem>
@@ -215,7 +211,7 @@ export function WorkspaceNodeContextMenu({
               {node.data.componentType === "claim" && collapsibleCount >= 2 && (
                 <ContextMenuItem
                   icon={<Shrink size={12} />}
-                  onSelect={() => run(() => onCollapseArgument(node.data.argumentId))}
+                  onSelect={() => run(() => onCollapse(node.data.argumentId))}
                 >
                   Collapse argument ({collapsibleCount})
                 </ContextMenuItem>
@@ -223,44 +219,40 @@ export function WorkspaceNodeContextMenu({
               {node.data.componentType === "claim" && (
                 <ContextMenuItem
                   icon={<Lightbulb size={12} />}
-                  onSelect={() => run(() => onPromoteClaim(node.data.text))}
+                  onSelect={() => run(() => actions.testAsClaim(node.data.text))}
                 >
                   Test as claim
                 </ContextMenuItem>
               )}
             </ContextMenuGroup>
           )}
-          <OperationMenuItems
-            operations={operations}
-            onRun={(op) => run(() => onRunOperation(op))}
-          />
+          {operations}
           <ContextMenuGroup>
             <AssessRow
               current={multi ? null : node.data.assessment}
               onAssess={(assessment) =>
                 run(() => {
-                  const targets = assessmentTargets.length
-                    ? assessmentTargets
-                    : [node.data.componentId];
-                  for (const componentId of targets) onSetAssessment(componentId, assessment);
+                  for (const componentId of operationTarget?.componentIds ?? []) {
+                    onSetAssessment(componentId, assessment);
+                  }
                 })
               }
             />
           </ContextMenuGroup>
-          {removeGroup("Remove from workspace", () => onRemoveNode(node.id))}
+          {removeGroup("Remove from workspace", () => actions.removeNode(node.id))}
         </>
       )}
 
       {node.type === "argumentNode" && (
         <>
           <ContextMenuHeader>
-            {multi ? `${selectionCount} collapsed arguments` : "Collapsed argument"}
+            {multi ? `${count} collapsed arguments` : "Collapsed argument"}
           </ContextMenuHeader>
           {!multi && (
             <ContextMenuGroup>
               <ContextMenuItem
                 icon={<Expand size={12} />}
-                onSelect={() => run(() => onExpandCollapsed(node.data.argumentId))}
+                onSelect={() => run(() => onExpand(node.data.argumentId))}
               >
                 Expand argument ({node.data.foldedCount})
               </ContextMenuItem>
@@ -272,10 +264,7 @@ export function WorkspaceNodeContextMenu({
               </ContextMenuItem>
             </ContextMenuGroup>
           )}
-          <OperationMenuItems
-            operations={operations}
-            onRun={(op) => run(() => onRunOperation(op))}
-          />
+          {operations}
           {removeGroup("Remove argument from workspace", () =>
             onRemoveCollapsed(node.data.argumentId),
           )}
@@ -285,14 +274,14 @@ export function WorkspaceNodeContextMenu({
       {node.type === "authoredClaim" && (
         <>
           <ContextMenuHeader>
-            {multi ? `${selectionCount} claims` : `Claim ${node.data.label}`}
+            {multi ? `${count} claims` : `Claim ${node.data.label}`}
           </ContextMenuHeader>
           <ContextMenuGroup>
             {!multi && (
               <ContextMenuItem
                 icon={<Search size={12} />}
                 disabled={node.data.running || !node.data.text.trim()}
-                onSelect={() => run(() => onRunEvidence(node.id))}
+                onSelect={() => run(() => actions.findEvidence(node.id))}
               >
                 Find evidence
               </ContextMenuItem>
@@ -301,33 +290,33 @@ export function WorkspaceNodeContextMenu({
               <ContextMenuItem
                 icon={<Scale size={12} />}
                 disabled={node.data.running}
-                onSelect={() => run(onRunWeigh)}
+                onSelect={() => run(actions.weighClaims)}
               >
                 Weigh all claims
               </ContextMenuItem>
             )}
           </ContextMenuGroup>
-          {removeGroup("Remove claim", () => onRemoveNode(node.id))}
+          {removeGroup("Remove claim", () => actions.removeNode(node.id))}
         </>
       )}
 
       {node.type === "evidenceNote" && (
         <>
           <ContextMenuHeader>
-            {multi ? `${selectionCount} evidence notes` : `Evidence ${node.data.label}`}
+            {multi ? `${count} evidence notes` : `Evidence ${node.data.label}`}
           </ContextMenuHeader>
           {!multi && (
             <ContextMenuGroup>
               <ContextMenuItem
                 icon={<Radar size={12} />}
                 disabled={node.data.running || !node.data.text.trim()}
-                onSelect={() => run(() => onRunImpact(node.id))}
+                onSelect={() => run(() => actions.traceImpact(node.id))}
               >
                 Trace impact
               </ContextMenuItem>
             </ContextMenuGroup>
           )}
-          {removeGroup("Remove evidence note", () => onRemoveNode(node.id))}
+          {removeGroup("Remove evidence note", () => actions.removeNode(node.id))}
         </>
       )}
 
@@ -335,10 +324,10 @@ export function WorkspaceNodeContextMenu({
         <>
           <ContextMenuHeader>
             {multi
-              ? `${selectionCount} ${node.data.componentType}s`
+              ? `${count} ${node.data.componentType}s`
               : `${node.data.componentType.charAt(0).toUpperCase()}${node.data.componentType.slice(1)} ${node.data.label}`}
           </ContextMenuHeader>
-          {removeGroup(`Remove ${node.data.componentType}`, () => onRemoveNode(node.id))}
+          {removeGroup(`Remove ${node.data.componentType}`, () => actions.removeNode(node.id))}
         </>
       )}
 
@@ -347,7 +336,7 @@ export function WorkspaceNodeContextMenu({
           <ContextMenuHeader>
             <span className="inline-flex items-center gap-1.5">
               <Group size={11} className="text-primary" />
-              {multi ? `${selectionCount} themes` : node.data.label}
+              {multi ? `${count} themes` : node.data.label}
             </span>
           </ContextMenuHeader>
           {!multi && (
@@ -358,13 +347,13 @@ export function WorkspaceNodeContextMenu({
             </p>
           )}
           {multi ? (
-            removeGroup("Remove from canvas", () => onRemoveThemeNode(node.data.groupId))
+            removeGroup("Remove from canvas", () => actions.removeThemeNode(node.data.groupId))
           ) : (
             <>
               <ContextMenuGroup>
                 <ContextMenuItem
                   icon={<Crosshair size={12} />}
-                  onSelect={() => run(() => onSelectThemeMembers(node.data.groupId))}
+                  onSelect={() => run(() => actions.selectThemeMembers(node.data.groupId))}
                 >
                   Select members in the spaces
                 </ContextMenuItem>
@@ -378,7 +367,7 @@ export function WorkspaceNodeContextMenu({
                   <ContextMenuItem
                     icon={<Sparkles size={12} />}
                     disabled={node.data.summarizing}
-                    onSelect={() => run(() => onSummarizeTheme(node.data.groupId))}
+                    onSelect={() => run(() => actions.summarizeTheme(node.data.groupId))}
                   >
                     Summarize into a claim
                   </ContextMenuItem>
@@ -387,14 +376,14 @@ export function WorkspaceNodeContextMenu({
               <ContextMenuGroup>
                 <ContextMenuItem
                   icon={<Trash2 size={12} />}
-                  onSelect={() => run(() => onRemoveThemeNode(node.data.groupId))}
+                  onSelect={() => run(() => actions.removeThemeNode(node.data.groupId))}
                 >
                   Remove from canvas
                 </ContextMenuItem>
                 <ContextMenuItem
                   icon={<Trash2 size={12} />}
                   destructive
-                  onSelect={() => run(() => onDissolveTheme(node.data.groupId))}
+                  onSelect={() => run(() => actions.dissolveTheme(node.data.groupId))}
                 >
                   Dissolve theme
                 </ContextMenuItem>
@@ -406,10 +395,8 @@ export function WorkspaceNodeContextMenu({
 
       {node.type === "resultNode" && (
         <>
-          <ContextMenuHeader>
-            {multi ? `${selectionCount} results` : node.data.label}
-          </ContextMenuHeader>
-          {removeGroup("Remove result", () => onRemoveResult(node.id))}
+          <ContextMenuHeader>{multi ? `${count} results` : node.data.label}</ContextMenuHeader>
+          {removeGroup("Remove result", () => actions.removeResult(node.id))}
         </>
       )}
     </ContextMenu>

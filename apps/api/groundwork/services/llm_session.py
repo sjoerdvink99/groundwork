@@ -2,6 +2,7 @@ import logging
 import time
 
 from groundwork_shared.enums import LlmProvider, LlmSlot
+from openai import AsyncOpenAI
 
 from groundwork.config import settings
 from groundwork.domain.llm_session import LlmSessionStatus, SlotRequest, SlotStatus
@@ -15,7 +16,6 @@ from groundwork.infrastructure.llm_session import (
     key_hint,
     reset_slot,
 )
-from groundwork.infrastructure.observability import AsyncOpenAI
 from groundwork.infrastructure.openai import drop_slot_client, prune_slot_clients
 from groundwork.llm.openai_provider import sampling_params
 

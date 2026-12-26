@@ -94,7 +94,7 @@ const STOPWORDS = new Set([
   "thus",
 ]);
 
-export interface KeywordDoc {
+interface KeywordDoc {
   id: string;
   text: string;
 }

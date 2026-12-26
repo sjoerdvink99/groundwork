@@ -1,6 +1,6 @@
 import type { RunMetrics } from "@/lib/types";
 
-export interface ReportLine {
+interface ReportLine {
   label: string;
   value: string;
   hint?: string;

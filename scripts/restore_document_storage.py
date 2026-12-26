@@ -27,14 +27,14 @@ async def main() -> None:
         documents = list((await session.execute(select(DocumentModel))).scalars().all())
 
     if not documents:
-        print("no documents in the database — load a graph first")
+        print("no documents in the database, load a graph first")
         return
 
     by_hash = _index_by_hash()
     if not by_hash:
-        print(f"no source files under {SOURCE_ROOT}")
-        print("the graph is fully usable; only the source reader needs these files")
-        sys.exit(1)
+        print(f"no source files under {SOURCE_ROOT}, so the original files are not restored")
+        print("only a new extraction of these documents needs them")
+        return
 
     ensure_bucket()
     s3 = get_s3_client()

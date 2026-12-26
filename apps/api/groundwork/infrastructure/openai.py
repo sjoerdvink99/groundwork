@@ -1,6 +1,8 @@
 from contextvars import ContextVar
 
+import httpx
 from groundwork_shared.enums import LlmSlot
+from openai import AsyncOpenAI
 
 from groundwork.config import settings
 from groundwork.infrastructure.llm_session import (
@@ -9,7 +11,8 @@ from groundwork.infrastructure.llm_session import (
     get_session,
     live_session_ids,
 )
-from groundwork.infrastructure.observability import AsyncOpenAI
+
+_TIMEOUT = httpx.Timeout(300.0, connect=10.0)
 
 _client: AsyncOpenAI | None = None
 _slot_clients: dict[tuple[str, LlmSlot], AsyncOpenAI] = {}
@@ -17,13 +20,19 @@ _slot_clients: dict[tuple[str, LlmSlot], AsyncOpenAI] = {}
 active_llm_session_id: ContextVar[str | None] = ContextVar("active_llm_session_id", default=None)
 
 
+def _build_client(api_key: str, base_url: str) -> AsyncOpenAI:
+    return AsyncOpenAI(
+        api_key=api_key or "ollama",
+        base_url=base_url or None,
+        timeout=_TIMEOUT,
+        max_retries=0,
+    )
+
+
 def get_openai_client() -> AsyncOpenAI:
     global _client
     if _client is None:
-        _client = AsyncOpenAI(
-            api_key=settings.openai_api_key or "ollama",
-            base_url=settings.openai_base_url or None,
-        )
+        _client = _build_client(settings.openai_api_key, settings.openai_base_url)
     return _client
 
 
@@ -54,10 +63,7 @@ async def get_chat_client(slot: LlmSlot = LlmSlot.WORKBENCH) -> AsyncOpenAI:
     session_id, config = configured
     cache_key = (session_id, slot)
     if cache_key not in _slot_clients:
-        _slot_clients[cache_key] = AsyncOpenAI(
-            api_key=config.api_key or "ollama",
-            base_url=config.base_url or None,
-        )
+        _slot_clients[cache_key] = _build_client(config.api_key, config.base_url)
     return _slot_clients[cache_key]
 
 

@@ -12,10 +12,9 @@ class CommandRequest(BaseModel):
 class GatherResult(BaseModel):
     intent: Literal["gather"] = "gather"
     reply: str
-    query: str
     kinds: list[NodeKind]
     count: int | None
-    argument_ids: list[UUID]
+    component_ids: list[UUID]
 
 
 class FrameResult(BaseModel):

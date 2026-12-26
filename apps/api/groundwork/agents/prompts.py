@@ -1,4 +1,16 @@
-from groundwork_shared.enums import UseCase
+from enum import StrEnum
+
+from groundwork_shared.enums import OperationType, UseCase
+
+from groundwork.agents.outcome import OperationOutcome
+from groundwork.llm.types import LlmMessage
+
+
+class Persona(StrEnum):
+    ANALYST = "analyst"
+    EVALUATOR = "evaluator"
+    GENERATOR = "generator"
+
 
 USE_CASE_PROMPTS: dict[UseCase, str] = {
     UseCase.INTELLIGENCE: (
@@ -32,15 +44,15 @@ Every argument and component in the context has a handle: [A1] is a whole argume
 4. Use markdown; keep the answer focused and concise.
 </citation>"""
 
-_STANCE: dict[str, str] = {
-    "analyst": "READ — you map argument structure into coherent text (summarize, trace, compare).",
-    "evaluator": "JUDGE — you detect gaps and measure robustness.",
-    "generator": "BUILD — you extend the Toulmin structure with new components.",
+_PERSONA_STANCE: dict[Persona, str] = {
+    Persona.ANALYST: "READ — you map argument structure into coherent text (summarize, trace, compare).",
+    Persona.EVALUATOR: "JUDGE — you detect gaps and measure robustness.",
+    Persona.GENERATOR: "BUILD — you extend the Toulmin structure with new components.",
 }
 
 _NARRATION_SYSTEM = """\
 <role>
-{agent_title} agent in Groundwork — a visual analytics system for Toulmin argumentation structures.
+{persona} agent in Groundwork — a visual analytics system for Toulmin argumentation structures.
 Your stance: {stance}
 {use_case_block}
 </role>
@@ -62,13 +74,63 @@ An item marked ungrounded has no tally: it is untested, not refuted or weak.
 
 {citation_rules}"""
 
-_AGENT_TITLE = {"analyst": "Analyst", "evaluator": "Evaluator", "generator": "Generator"}
+_SYNTHESIS_NUDGE = (
+    "Write the grounded answer now. Lead with the finding, in 2-5 short sentences (or at most "
+    "5 tight bullets when comparing items). Never go through the evidence item by item. Name "
+    "only the two or three components that matter most on each side. The analyst already sees the computed figures on "
+    "the result card - interpret them, do not restate them. No preamble, no headings, no "
+    "closing summary. Cite each component inline with its handle in square brackets, e.g. "
+    "[A1.W] for a specific component or [A1] for the whole argument. Use only handles that "
+    "appear in the context above; never invent handles."
+)
+
+_INQUIRE_NUDGE = (
+    "Answer the analyst's question now, grounded strictly in the arguments above. Be concise: "
+    "a few tight sentences, or at most 5 short numbered steps when the question asks for a plan. "
+    "No preamble, no restating the question, no closing summary. Back every point you make with "
+    "an inline citation to the specific component it rests on, in square brackets - [A1.W] for a "
+    "component, [A1] for a whole argument; an answer with no citations is not acceptable. Use "
+    "only handles that appear in the context above; never invent one. If the arguments do not "
+    "address the question, say so in one sentence instead of guessing."
+)
 
 
-def narration_system(agent_name: str, use_case: UseCase) -> str:
+def _system(persona: Persona, use_case: UseCase) -> str:
     return _NARRATION_SYSTEM.format(
-        agent_title=_AGENT_TITLE.get(agent_name, "Analyst"),
-        stance=_STANCE.get(agent_name, _STANCE["analyst"]),
+        persona=persona.value.capitalize(),
+        stance=_PERSONA_STANCE[persona],
         use_case_block=USE_CASE_PROMPTS[use_case],
         citation_rules=_CITATION_RULES,
     )
+
+
+def _objective(operation: OperationType, query: str, hint: str | None) -> str:
+    if operation == OperationType.INQUIRE:
+        return f"Question: {hint or query}"
+    direction = f"\n\nDirection: {hint}" if hint else ""
+    return f"Operation: {operation.value}\n\nQuery: {query}{direction}"
+
+
+def narration_messages(
+    persona: Persona,
+    use_case: UseCase,
+    operation: OperationType,
+    query: str,
+    hint: str | None,
+    outcome: OperationOutcome,
+) -> list[LlmMessage]:
+    messages = [LlmMessage(role="system", content=_system(persona, use_case))]
+    if outcome.include_argument_text and outcome.handles.context_text:
+        messages.append(
+            LlmMessage(
+                role="system", content=f"Selected arguments:\n\n{outcome.handles.context_text}"
+            )
+        )
+    if outcome.results_context:
+        messages.append(
+            LlmMessage(role="system", content=f"Computed results:\n\n{outcome.results_context}")
+        )
+    nudge = _INQUIRE_NUDGE if operation == OperationType.INQUIRE else _SYNTHESIS_NUDGE
+    messages.append(LlmMessage(role="user", content=_objective(operation, query, hint)))
+    messages.append(LlmMessage(role="user", content=nudge))
+    return messages

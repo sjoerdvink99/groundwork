@@ -10,7 +10,7 @@ export const AUTHORED_KIND_DEFS: readonly AuthoredKindDef[] = [
   {
     kind: "claim",
     label: "Claim",
-    title: "Author a claim to test against the corpus — add more to weigh competing claims",
+    title: "Write a claim to test against the corpus. Add more to weigh competing claims.",
   },
   {
     kind: "grounds",

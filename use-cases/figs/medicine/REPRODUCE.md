@@ -18,8 +18,7 @@ have the right control. Do the steps in this order — several of them undo each
 
 ## 1. Window
 
-Set the browser window **before** anything else — pane widths are React `useState`, not persisted, so
-a reload resets them and you would have to redo step 6.
+Set the browser window first. Pane widths are remembered after a reload.
 
 Shoot wide and downscale; do not shrink the window to fit the column. 1920x1200 at 100% page zoom is
 the practical minimum, 2560x1440 is better. Use a screenshot tool that captures at device pixel
@@ -28,9 +27,7 @@ ratio 2 or 3.
 ## 2. Clear the canvas
 
 Bottom-left canvas controls, rightmost icon (trash), title **`Clear canvas`**.
-
-> **This wipes the workspace immediately with no confirmation dialog.** It is `clear(corpusId)` on
-> click. If you have work in this corpus's workspace, it is gone.
+There is no confirmation. Undo brings the work back until you reload the page.
 
 ## 3. Author the claim
 
@@ -54,7 +51,7 @@ Click **`Find evidence`** on the claim pill. Takes ~60 s on `llama3.1:8b`.
 | What | Expected |
 | ---- | -------- |
 | Claim pill tally | **`+16 / −4`** |
-| Card step 1 | `Retrieved 23 evidence components (8 grounds, 5 backing, 4 rebuttal, 6 claim) from 17 arguments` |
+| Card step 1 | `Found 23 components to judge (8 grounds, 5 backing, 4 rebuttal, 6 claim) in 17 arguments` |
 | Card | `SUPPORTING 16`, `OPPOSING 4` |
 
 If the tally differs, the workbench model is not `llama3.1:8b`. Retrieval is deterministic; stance
@@ -64,7 +61,7 @@ classification is not, so **capture everything from this one run** and do not re
 
 Find the pill reading **`Further assessment is needed to determine if the lack of enhanced
 efficacy…`** (a REBUTTAL, the trial's opposing piece). Click its **`+ 11 more`** button — full title
-`Show argument structure — place its 11 other components on the canvas`.
+`Show argument structure. Places the 11 other components of this argument on the canvas`.
 
 This is what puts the trial's own verdict on the canvas. Afterwards you should see, among others:
 
@@ -73,7 +70,7 @@ This is what puts the trial's own verdict on the canvas. Afterwards you should s
 - GROUNDS — `The PIVOT IO 001 study results indicate no enhanced efficacy…`
 - WARRANT — `The absence of new safety signals and the presence of higher adverse events…`
 
-Then click **`Tidy layout — arrange nodes by argument structure`**. Node count lands at **22** and
+Then click **`Tidy layout: arrange nodes by argument structure`**. Node count lands at **22** and
 the tally must still read **`+16 / −4`**.
 
 > **Never delete pills to tidy the graph.** Removing an evidence pill is a `SET_ASIDE` operation and
@@ -83,7 +80,7 @@ the tally must still read **`+16 / −4`**.
 ## 6. Colour the substrate by document
 
 Each of the four substrate panels has its own colour chip, initially reading **`None`**, title
-**`Color by — None`**. CLAIMS and EVIDENCE have theirs at the panel's **top right**; WARRANTS and
+**`Color by: None`**. CLAIMS and EVIDENCE have theirs at the panel's **top right**; WARRANTS and
 QUALIFIERS & REBUTTALS at the **bottom right**.
 
 For **each of the four**: click the chip → choose **`Document`** from the menu (options are
@@ -173,8 +170,7 @@ Full window. Verify before you shoot:
 
 `rebuild-state.mjs` does steps 2–5 and `capture-teaser.mjs` does 8–10, both via Playwright against
 the same running stack. They do **not** do steps 6 or 7 — the colour bindings persist in `ui-store`
-once set by hand, and pane widths cannot be set at all from the script because they are component
-state. Run:
+once set by hand, and the scripts do not set the pane widths, which are also remembered. Run:
 
 ```bash
 node rebuild-state.mjs
@@ -185,6 +181,12 @@ STEPS=5 TX=0.26 TY=0.42 OUT=teaser.png node capture-teaser.mjs
 and height.
 
 ## Measured
+
+**The current version gives `+16 / −5`.** On 23 December 2026 the same claim retrieved the same 23
+components from 17 arguments, with 16 supporting and 5 opposing. The model now judges evidence in
+batches of eight, which changed one judgment. The figure and the numbers above come from the earlier
+version. Retake the figure and update the paper together, or check out the earlier version to
+reproduce it.
 
 9 September 2026, `llama3.1:8b` on both slots, against the loaded Immunology corpus. Pool of 23
 retrieved from 17 arguments; 16 supporting / 4 opposing; twelve of the sixteen supporting pieces from

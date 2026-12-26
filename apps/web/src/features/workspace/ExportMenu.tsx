@@ -145,7 +145,7 @@ export function ExportMenu({ corpusId, corpusName, wrapperRef, buttonClass }: Pr
 
   function handlePrint() {
     const brief = currentBrief();
-    if (!openPrintReport(brief, `${briefFrame(useCase).title} — ${corpusName}`)) {
+    if (!openPrintReport(brief, `${briefFrame(useCase).title}: ${corpusName}`)) {
       downloadFile(briefFilename(corpusName), brief, "text/markdown");
     }
     setAnchor(null);

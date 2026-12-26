@@ -11,7 +11,7 @@ interface Entry {
   width: number;
 }
 
-export interface RelationLegendProps {
+interface RelationLegendProps {
   hasStructure: boolean;
   corpusRelations: ToulminEdgeType[];
   hasAuthored: boolean;
@@ -30,7 +30,7 @@ function entries({
   if (hasStructure)
     list.push({
       label: "argument structure",
-      hint: "How a component supports its claim inside one argument — extracted from the documents",
+      hint: "How a component supports its claim inside one argument, extracted from the documents",
       color: "var(--color-muted-foreground)",
       dash: undefined,
       width: 1.5,
@@ -39,7 +39,7 @@ function entries({
     const style = RELATION_STYLES[relation];
     list.push({
       label: style.label,
-      hint: "A relation between claims in different arguments — extracted from the documents",
+      hint: "A relation between claims in different arguments, extracted from the documents",
       color: "var(--color-muted-foreground)",
       dash: "3 3",
       width: 1,
@@ -48,7 +48,7 @@ function entries({
   if (hasAuthored)
     list.push({
       label: "you drew",
-      hint: "A link you authored on the workspace — part of your analysis",
+      hint: "A link you drew on the canvas",
       color: TOULMIN_COLORS.grounds,
       dash: undefined,
       width: 2,
@@ -56,7 +56,7 @@ function entries({
   if (hasStance)
     list.push({
       label: "computed stance",
-      hint: "Bearing on a claim under test, computed from the current verdict — not stored in the graph",
+      hint: "Bearing on a claim under test, computed from the current verdict and not stored in the graph",
       color: TOULMIN_COLORS.backing,
       dash: "4 3",
       width: 1.6,
@@ -64,7 +64,7 @@ function entries({
   if (hasPlacement)
     list.push({
       label: "nearest in corpus",
-      hint: "Why this authored node sits here — similarity used to place it, not a relation",
+      hint: "The similar components that decide where this node sits. This is not a relation.",
       color: MARK_INK,
       dash: "1 3",
       width: 1,

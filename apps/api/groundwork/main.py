@@ -1,15 +1,18 @@
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from groundwork.config import settings
 from groundwork.deps import bind_llm_session
 from groundwork.infrastructure.database import engine
 from groundwork.infrastructure.minio import ensure_bucket
+from groundwork.infrastructure.observability import trace_model_calls
 from groundwork.infrastructure.qdrant import close_qdrant_client, ensure_collections
 from groundwork.infrastructure.redis import close_redis_pool
+from groundwork.llm.errors import MODEL_ERRORS, describe_failure
 from groundwork.routes import (
     agent,
     arguments,
@@ -30,12 +33,17 @@ from groundwork.routes import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+    trace_model_calls()
     await ensure_collections()
     await ensure_bucket()
     yield
     await close_qdrant_client()
     await close_redis_pool()
     await engine.dispose()
+
+
+async def model_failure(_: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=502, content={"detail": describe_failure(exc)})
 
 
 def create_app() -> FastAPI:
@@ -54,6 +62,9 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    for error in MODEL_ERRORS:
+        app.add_exception_handler(error, model_failure)
 
     prefix = "/api/v1"
     app.include_router(health.router, prefix=prefix)

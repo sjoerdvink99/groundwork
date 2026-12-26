@@ -1,7 +1,7 @@
 import type { EdgeKind, NodeKind } from "./grammar.gen";
 
 export type UseCase = "intelligence" | "science" | "policy";
-export type RetractionStatus = "active" | "retracted" | "corrected" | "expression_of_concern";
+type RetractionStatus = "active" | "retracted" | "corrected" | "expression_of_concern";
 
 export interface CorpusContext {
   use_case: UseCase | null;
@@ -27,11 +27,11 @@ export type GroundsType =
   | "theoretical"
   | "anecdotal"
   | "tabular";
-export type RebuttalType = "undercutting" | "rebutting" | "undermining";
+type RebuttalType = "undercutting" | "rebutting" | "undermining";
 export type ValidationStatus = "pending" | "confirmed" | "modified" | "rejected";
 export type RelationSource = "same_doc" | "corpus" | "external";
-export type ExtractionMethod = "inferred" | "explicit";
-export type PipelineStage =
+type ExtractionMethod = "inferred" | "explicit";
+type PipelineStage =
   | "queued"
   | "parsing"
   | "segmenting"
@@ -312,25 +312,12 @@ export interface DocumentReader {
   passages: ReaderPassage[];
 }
 
-export interface MessageDeltaPayload {
+interface MessageDeltaPayload {
   delta: string;
 }
 
-export interface AgentDonePayload {
-  argument_ids: string[];
-  elapsed_ms: number;
+interface AgentDonePayload {
   exit_reason: "complete" | "error";
-}
-
-export interface RoutePayload {
-  agent: string;
-  operation: string | null;
-  reason: string;
-}
-
-export interface ReasoningPayload {
-  agent: string;
-  text: string;
 }
 
 export interface CitationHandle {
@@ -342,21 +329,13 @@ export interface CitationHandle {
   text_preview: string;
 }
 
-export interface CitationMapPayload {
+interface CitationMapPayload {
   handles: CitationHandle[];
-}
-
-export interface AgentStartPayload {
-  agent: string;
-}
-
-export interface AgentEndPayload {
-  agent: string;
 }
 
 export type Robustness = "exposed" | "thin" | "supported";
 
-export type LoadBearing = {
+type LoadBearing = {
   type: string;
   reason: string;
 };
@@ -404,13 +383,13 @@ export type CompareArgumentProfile = {
   most_critical_type: string | null;
 };
 
-export type RebuttalCounter = {
+type RebuttalCounter = {
   argument_id: string;
   handle: string;
   claim_text: string;
 };
 
-export type AttackLevel = "claim" | "grounds" | "warrant";
+type AttackLevel = "claim" | "grounds" | "warrant";
 
 export type ProposalLink = {
   relation: ToulminEdgeType;
@@ -459,7 +438,7 @@ export type GenerateCandidate = {
   links?: ProposalLink[];
 };
 
-export type GeneratePayload = {
+type GeneratePayload = {
   type: "generate";
   candidates: GenerateCandidate[];
   evidence_pool_size: number;
@@ -474,8 +453,8 @@ export type SummaryClaim = {
   backed: boolean;
 };
 
-export type SummaryTheme = { label: string; claims: SummaryClaim[] };
-export type SummaryConvergence = { handle_a: string; handle_b: string; similarity: number };
+type SummaryTheme = { label: string; claims: SummaryClaim[] };
+type SummaryConvergence = { handle_a: string; handle_b: string; similarity: number };
 
 export type SummarizePayload = {
   type: "summarize";
@@ -499,7 +478,7 @@ export type WeaknessItem = {
   robustness?: Robustness;
 };
 
-export type WeaknessPayload = {
+type WeaknessPayload = {
   type: "weakness";
   items: WeaknessItem[];
 };
@@ -581,7 +560,7 @@ export type OperationResultPayload =
   | ImpactPayload
   | InquirePayload;
 
-export interface InquireSource {
+interface InquireSource {
   handle: string;
   argument_id: string;
   claim_text: string;
@@ -603,7 +582,7 @@ export interface LocateNeighbor {
   similarity: number;
 }
 
-export interface LocatePlacement {
+interface LocatePlacement {
   id: string;
   space: SubstrateSpace;
   x: number;
@@ -615,13 +594,7 @@ export interface LocateResponse {
   placements: LocatePlacement[];
 }
 
-export type SearchResultKind =
-  | "claim"
-  | "grounds"
-  | "warrant"
-  | "backing"
-  | "qualifier"
-  | "rebuttal";
+type SearchResultKind = "claim" | "grounds" | "warrant" | "backing" | "qualifier" | "rebuttal";
 
 export interface SearchResult {
   kind: SearchResultKind;
@@ -635,28 +608,27 @@ export interface SearchResponse {
   results: SearchResult[];
 }
 
-export interface GatherCommandResult {
+interface GatherCommandResult {
   intent: "gather";
   reply: string;
-  query: string;
   kinds: ToulminComponentType[];
   count: number | null;
-  argument_ids: string[];
+  component_ids: string[];
 }
 
-export interface FrameCommandResult {
+interface FrameCommandResult {
   intent: "frame";
   reply: string;
   claims: string[];
 }
 
-export interface AskCommandResult {
+interface AskCommandResult {
   intent: "ask";
   reply: string;
   question: string;
 }
 
-export interface UnclearCommandResult {
+interface UnclearCommandResult {
   intent: "unclear";
   reply: string;
 }
@@ -667,19 +639,16 @@ export type CommandResult =
   | AskCommandResult
   | UnclearCommandResult;
 
-export interface OperationResultEventData {
+interface OperationResultEventData {
   operation: string;
   payload: OperationResultPayload;
 }
 
 export type AgentSSEEvent =
-  | { type: "search_result"; data: { argument_ids: string[] } }
-  | { type: "message.delta"; data: MessageDeltaPayload }
-  | { type: "agent.done"; data: AgentDonePayload }
-  | { type: "error"; data: { message: string } }
-  | { type: "operation.result"; data: OperationResultEventData }
-  | { type: "route"; data: RoutePayload }
-  | { type: "reasoning"; data: ReasoningPayload }
+  | { type: "reasoning"; data: { text: string } }
+  | { type: "progress"; data: { done: number; total: number } }
   | { type: "citation_map"; data: CitationMapPayload }
-  | { type: "agent.start"; data: AgentStartPayload }
-  | { type: "agent.end"; data: AgentEndPayload };
+  | { type: "operation.result"; data: OperationResultEventData }
+  | { type: "message.delta"; data: MessageDeltaPayload }
+  | { type: "error"; data: { message: string } }
+  | { type: "agent.done"; data: AgentDonePayload };

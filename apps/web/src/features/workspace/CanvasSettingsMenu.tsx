@@ -6,7 +6,11 @@ import { useLlmSession } from "@/features/settings/api";
 import { useUIStore, type ZoomDensity } from "@/stores/ui-store";
 
 const DENSITIES: { value: ZoomDensity; label: string; hint: string }[] = [
-  { value: "detailed", label: "Detailed", hint: "Keep full cards longer — shapes only far out." },
+  {
+    value: "detailed",
+    label: "Detailed",
+    hint: "Keep full cards longer and show shapes only when zoomed far out.",
+  },
   { value: "standard", label: "Standard", hint: "Balanced text and shapes." },
   { value: "compact", label: "Compact", hint: "Simplify to shapes sooner as you zoom out." },
 ];
@@ -58,7 +62,7 @@ export function CanvasSettingsMenu({ buttonClass }: { buttonClass: string }) {
       <button
         ref={anchorRef}
         onClick={() => setOpen((v) => !v)}
-        title="Workbench settings — zoom detail and model"
+        title="Zoom detail and model"
         aria-label="Workbench settings"
         className={`relative ${buttonClass} ${open ? "bg-primary/15 text-primary" : ""}`}
       >

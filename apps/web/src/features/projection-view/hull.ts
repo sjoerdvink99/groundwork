@@ -1,4 +1,4 @@
-export interface HullPoint {
+interface HullPoint {
   x: number;
   y: number;
 }
@@ -107,11 +107,6 @@ export function regionArea(region: HullRegion): number {
     sum += (v[j].x + v[i].x) * (v[j].y - v[i].y);
   }
   return Math.abs(sum / 2);
-}
-
-export function hullPath(points: HullPoint[], pad: number): string {
-  const region = hullRegion(points, pad);
-  return region ? regionPath(region) : "";
 }
 
 export function hullTop(points: HullPoint[]): HullPoint | null {

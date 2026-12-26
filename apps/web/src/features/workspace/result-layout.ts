@@ -1,4 +1,4 @@
-export interface PlacedResult {
+interface PlacedResult {
   x: number;
   y: number;
 }

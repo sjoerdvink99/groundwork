@@ -3,6 +3,7 @@ import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import cast
 
+import httpx
 from groundwork_shared.llm import is_reasoning_model
 from openai import (
     APIConnectionError,
@@ -19,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 _providers: dict[str, "OpenAICompatibleProvider"] = {}
 
-_RETRYABLE_ERRORS = (RateLimitError, APIConnectionError, APITimeoutError, InternalServerError)
+_RETRYABLE_ERRORS = (RateLimitError, APIConnectionError, InternalServerError)
 _MAX_ATTEMPTS = 3
 _INITIAL_BACKOFF_SECONDS = 1.0
 
@@ -29,6 +30,8 @@ async def _with_retries[T](operation: Callable[[], Awaitable[T]]) -> T:
     for attempt in range(_MAX_ATTEMPTS):
         try:
             return await operation()
+        except APITimeoutError:
+            raise
         except _RETRYABLE_ERRORS as exc:
             if attempt == _MAX_ATTEMPTS - 1:
                 raise
@@ -91,9 +94,14 @@ class OpenAICompatibleProvider:
                     **sampling_params(self._model, temperature),
                 )
             )
-            async for chunk in stream:
-                if chunk.choices and chunk.choices[0].delta.content:
-                    yield chunk.choices[0].delta.content
+            try:
+                async for chunk in stream:
+                    if chunk.choices and chunk.choices[0].delta.content:
+                        yield chunk.choices[0].delta.content
+            except httpx.TimeoutException as exc:
+                raise APITimeoutError(exc.request) from exc
+            except httpx.TransportError as exc:
+                raise APIConnectionError(request=exc.request) from exc
 
         return _generate()
 

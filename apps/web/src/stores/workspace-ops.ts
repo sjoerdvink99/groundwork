@@ -12,6 +12,7 @@ import {
   type EdgeKind,
   type NodeKind,
 } from "@/lib/grammar";
+import type { OperationType } from "@/lib/operations";
 import type {
   CitationHandle,
   EvidencePiece,
@@ -44,7 +45,22 @@ export type WorkspaceNodeInput = Omit<WorkspaceNode, "id" | "x" | "y"> & {
   y?: number;
 };
 
-export type WorkspaceResultStatus = "running" | "done" | "error";
+export type WorkspaceResultStatus = "running" | "done" | "stopped" | "error";
+
+export interface OperationRequest {
+  operationType: OperationType;
+  label: string;
+  hint?: string;
+  argumentIds: string[];
+  authoredClaims?: { id: string; text: string }[];
+  pillIds?: string[];
+  materializeChain?: boolean;
+}
+
+export interface ResultProgress {
+  done: number;
+  total: number;
+}
 
 export interface WorkspaceResult {
   id: string;
@@ -59,6 +75,9 @@ export interface WorkspaceResult {
   reasoning: string[];
   matchSignature: string;
   narrationSignature?: string;
+  request?: OperationRequest;
+  progress?: ResultProgress;
+  error?: string;
   x: number;
   y: number;
 }

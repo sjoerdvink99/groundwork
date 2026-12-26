@@ -167,7 +167,7 @@ export function ClaimTallies({
           <div
             key={claim.id}
             className="flex items-center gap-1.5"
-            title={`${claim.text} — ${claim.supportCount} supporting, ${claim.attackCount} opposing`}
+            title={`${claim.text} · ${claim.supportCount} supporting, ${claim.attackCount} opposing`}
             style={{ opacity: leaderId === null || claim.id === leaderId ? 1 : 0.55 }}
           >
             <span className="w-[92px] truncate text-[10px] leading-tight text-foreground/80">

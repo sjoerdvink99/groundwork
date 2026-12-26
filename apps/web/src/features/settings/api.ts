@@ -12,21 +12,21 @@ export interface SlotStatus {
   configured: boolean;
 }
 
-export interface LlmSessionStatus {
+interface LlmSessionStatus {
   extraction: SlotStatus;
   workbench: SlotStatus;
   openai_default_model: string;
   expires_in_seconds: number | null;
 }
 
-export interface SlotRequest {
+interface SlotRequest {
   provider: LlmProvider;
   base_url?: string;
   model?: string;
   api_key?: string;
 }
 
-export interface CostRange {
+interface CostRange {
   low: number;
   high: number;
 }

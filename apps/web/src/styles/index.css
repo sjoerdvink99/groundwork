@@ -172,20 +172,6 @@ body {
   animation: gw-slide-in-left 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes gw-grow-bar {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-.gw-grow-bar {
-  transform-origin: left;
-  animation: gw-grow-bar 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 @keyframes gw-pop-in {
   from {
     opacity: 0;
@@ -205,8 +191,7 @@ body {
   .gw-fade-up,
   .gw-fade-in,
   .gw-slide-in-left,
-  .gw-pop-in,
-  .gw-grow-bar {
+  .gw-pop-in {
     animation: none;
   }
 }

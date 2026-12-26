@@ -1,14 +1,12 @@
-import logging
 from dataclasses import dataclass
 from typing import Literal
 
 from groundwork_shared.grammar import COMPONENT_KINDS, NodeKind
 
 from groundwork.agents.parsing import extract_json_object, text_field
+from groundwork.llm.errors import ModelReplyError
 from groundwork.llm.provider import LLMProvider
 from groundwork.llm.types import LlmMessage
-
-logger = logging.getLogger(__name__)
 
 _MAX_CLAIMS = 3
 _MAX_GATHER = 12
@@ -143,13 +141,8 @@ async def interpret(utterance: str, provider: LLMProvider) -> Directive:
         LlmMessage(role="system", content=_SYSTEM),
         LlmMessage(role="user", content=f"ANALYST REQUEST: {utterance.strip()}"),
     ]
-    try:
-        content = await provider.complete(messages, temperature=0.0, json_object=True)
-    except Exception as exc:
-        logger.warning("command_interpret_failed error=%s", exc)
-        return Directive(intent="unclear", reply=_FALLBACK_REPLY)
+    content = await provider.complete(messages, temperature=0.0, json_object=True)
     parsed = extract_json_object(content)
     if parsed is None:
-        logger.warning("command_interpret_unparseable content=%r", content[:200])
-        return Directive(intent="unclear", reply=_FALLBACK_REPLY)
+        raise ModelReplyError("the command reply holds no JSON object")
     return coerce_directive(parsed, utterance)

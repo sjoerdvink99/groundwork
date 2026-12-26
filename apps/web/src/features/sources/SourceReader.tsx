@@ -57,7 +57,7 @@ function ReaderMark({
       {...hoverProps}
       className="gw-mark"
       style={{ "--mark": color } as React.CSSProperties}
-      title={`${span.component_type} — click to select, hover to locate in the spaces`}
+      title={`${span.component_type} · click to select, hover to find it in the spaces`}
     >
       {segment.text}
     </mark>

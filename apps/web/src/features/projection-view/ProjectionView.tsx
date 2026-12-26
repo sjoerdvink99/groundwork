@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
 import { useArgumentGraph } from "@/features/argument-graph/api";
 import { useDocuments } from "@/features/corpus/api";
 import { isRunActive, useLatestPipelineRun } from "@/features/pipeline/api";
@@ -11,7 +10,6 @@ import { useLensStore } from "@/stores/lens-store";
 import { useElementSize } from "@/lib/hooks/use-element-size";
 import type { Document, SubstrateSpace, ToulminComponentType, ToulminEdgeType } from "@/lib/types";
 import { ProjectionPanel } from "./ProjectionPanel";
-import { ProjectionSettings } from "./ProjectionSettings";
 import { AxisControl, ColorControl } from "./AxisControls";
 import { projectNodes, encodePanel, type EncodedPanel } from "./layout";
 import {
@@ -137,7 +135,6 @@ export function ProjectionView({ corpusId }: Props) {
   const setHoveredWorkspaceNode = useSelectionStore((s) => s.setHoveredWorkspaceNode);
 
   const lens = useLensStore((s) => s.lens);
-  const setLens = useLensStore((s) => s.setLens);
   const phantomsBySpace = usePhantoms(corpusId ?? "");
 
   const workspaceNodes = useWorkspaceStore(
@@ -597,9 +594,7 @@ export function ProjectionView({ corpusId }: Props) {
               options={colorOptions}
               onSelect={(c) => setPanelColor(space, c)}
               openUp={bottomLabeled}
-              className={
-                bottomLabeled ? "bottom-2 right-2" : i === 1 ? "top-2 right-11" : "top-2 right-2"
-              }
+              className={bottomLabeled ? "bottom-2 right-2" : "top-2 right-2"}
             />
           </div>
         );
@@ -627,9 +622,6 @@ export function ProjectionView({ corpusId }: Props) {
           panelTransforms={panelTransforms}
         />
       )}
-      <div className="absolute right-2 top-2 z-30" onClick={(e) => e.stopPropagation()}>
-        <ProjectionSettings />
-      </div>
       {(hoveredWorkspaceNodeId !== null || hoverFocusNodeId !== null) && (
         <div className="pointer-events-none absolute bottom-8 left-1/2 z-30 -translate-x-1/2">
           <RelationLegend
@@ -641,27 +633,6 @@ export function ProjectionView({ corpusId }: Props) {
               hoveredWorkspaceNodeId !== null && !groundedPhantoms.has(hoveredWorkspaceNodeId)
             }
           />
-        </div>
-      )}
-      {lens && (
-        <div
-          className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border bg-card/95 py-1 pl-2.5 pr-1 shadow-sm"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-          <span className="max-w-[220px] truncate text-[10px] font-medium text-foreground/80">
-            {lens.label}
-          </span>
-          <span className="text-[9px] tabular-nums text-muted-foreground/70">
-            {Object.keys(lens.stanceByArgument).length} arguments
-          </span>
-          <button
-            onClick={() => setLens(null)}
-            className="rounded-full p-0.5 text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground"
-            title="Clear lens"
-          >
-            <X size={11} />
-          </button>
         </div>
       )}
       {themeMenu && (

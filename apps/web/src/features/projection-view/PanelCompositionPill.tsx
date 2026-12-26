@@ -71,7 +71,7 @@ export function PanelCompositionPill({
         ref={btnRef}
         type="button"
         onClick={() => active && onFilterChange(null)}
-        title={filter ? `Filtered to “${filter.label}” — click to clear` : undefined}
+        title={filter ? `Filtered to “${filter.label}”. Click to clear.` : undefined}
         className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[8px] font-medium tabular-nums transition-colors ${
           active
             ? "bg-primary/15 text-primary"

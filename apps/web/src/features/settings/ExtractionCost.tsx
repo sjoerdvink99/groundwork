@@ -90,7 +90,7 @@ export function ExtractionCost({ corpusId, provider, model }: Props) {
       {estimate.unmeasured_documents > 0 && (
         <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground/70">
           {estimate.unmeasured_documents} document
-          {estimate.unmeasured_documents === 1 ? " is" : "s are"} not counted — run{" "}
+          {estimate.unmeasured_documents === 1 ? " is" : "s are"} not counted. Run{" "}
           <span className="font-mono">make corpus-measure</span> to read them.
         </p>
       )}

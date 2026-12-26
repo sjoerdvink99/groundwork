@@ -1,14 +1,14 @@
 import uuid
 from collections.abc import AsyncGenerator
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import StreamingResponse
+from sse_starlette.sse import EventSourceResponse
 
 from groundwork.deps import get_db, get_embedding_repo
-from groundwork.domain.agent import AgentRequest
+from groundwork.domain.agent import EVENT_NAMES, AgentRequest
 from groundwork.repositories.embedding import EmbeddingRepository
-from groundwork.services.agent import agent_stream
+from groundwork.services.agent import agent_events
 
 router = APIRouter(tags=["agent"])
 
@@ -19,25 +19,9 @@ async def agent(
     request: AgentRequest,
     db: AsyncSession = Depends(get_db),
     embedding_repo: EmbeddingRepository = Depends(get_embedding_repo),
-) -> StreamingResponse:
-    if not request.messages or not any(
-        m.content.strip() for m in request.messages if m.role == "user"
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="At least one user message is required.",
-        )
+) -> EventSourceResponse:
+    async def frames() -> AsyncGenerator[dict[str, str], None]:
+        async for event in agent_events(corpus_id, request, db, embedding_repo):
+            yield {"event": EVENT_NAMES[type(event)], "data": event.model_dump_json()}
 
-    async def _generate() -> AsyncGenerator[str, None]:
-        async for event in agent_stream(corpus_id, request, db, embedding_repo):
-            yield event
-
-    return StreamingResponse(
-        _generate(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",
-            "Connection": "keep-alive",
-        },
-    )
+    return EventSourceResponse(frames(), sep="\n", headers={"X-Accel-Buffering": "no"})

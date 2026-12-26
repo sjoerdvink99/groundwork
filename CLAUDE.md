@@ -11,7 +11,7 @@ policy texts, stores them as a relational argument graph, and exposes them throu
 interactive views (a 2×2 semantic-projection "substrate", a React Flow "workspace", a source
 reader). Target use cases: intelligence analysis, scientific review, policy analysis.
 
-**Target:** ACM CHI 2027 (Sept 2026 deadline)
+**Target:** UIST 2027. CHI 2027 declined the paper. It is on arXiv (2611.09840).
 
 ## Design requirements
 
@@ -55,6 +55,7 @@ substrate navigation and the ACH matrix — not by a formal property.
 | `docs/agent.md`              | Agent architecture: SSE protocol, routing, citations, LLM output parsing            |
 | `docs/ingestion-pipeline.md` | Extraction pipeline stages, configuration, structured output, standalone runner     |
 | `docs/interaction-model.md`  | Paper-facing interaction model + design requirements R1–R5                          |
+| `docs/refinement-plan.md`    | What changed for the UIST version and why                                           |
 | `docs/scenarios.md`          | Analyst scenarios that drove the design                                             |
 | `docs/ARCHITECTURE.md`       | System-wide design decisions and trade-offs                                         |
 
@@ -140,7 +141,7 @@ deployment. Details in `deployment/README.md`.
   pills, headlines, the exported brief); a claim whose evidence is all opposing reads "Refuted".
   Rankings compare the tally margin (`support − attack`); ties are reported as ties.
 - **Terminology: the UI says "claim", never "hypothesis".** The word survives only where it is a
-  backend contract (`agents/hypothesis.py`, `payload.hypothesis[es]`, the
+  backend contract (`payload.hypothesis[es]`, the
   stance prompt's `HYPOTHESIS:` label).
 
 ## Architecture
@@ -235,24 +236,29 @@ on it**, and new features must be expressible as one of its operations or be cut
 
 ## Agent layer (details: `docs/agent.md`)
 
+**One registry.** `OPERATIONS` in `agents/operations/__init__.py` maps each `OperationType` to a
+persona and an async function `OperationContext -> OperationOutcome`. `runtime.run_turn` is generic,
+streams steps through a `Reporter` while the operation runs, and cancels the work when the stream
+closes. Events are `reasoning`, `progress`, `citation_map`, `operation.result`, `message.delta`,
+`error`, `agent.done`. Adding an operation never touches the runtime.
+
 **Operation-only, no chat surface.** `AgentRequest.operation` is required; the runtime runs a
 deterministic backend over the exact selection, then streams an LLM narration (SSE) into a
 `ResultNode` card. Nine operations (`summarize`, `trace`, `compare`, `gap`, `stability`,
 `weakness`, `rebuttal`, `complete`, `claim`) act on a corpus/workspace selection, plus three
-authored-input ops (`evidence`, `weigh`, `impact`) handled by `agents/hypothesis.py`, which
+authored-input ops (`evidence`, `weigh`, `impact`) handled by `agents/operations/grounding.py`, which
 classifies each retrieved component's stance and **tallies** supporting vs. opposing evidence per
 claim (the tally is then a pure function of the stances, computed client-side by `tallyOf`). `stability`/`weakness` are
 **structural** checks (missing warrant/backing, unaddressed rebuttal, single-ground fragility), not
 numeric. Generated candidates never auto-enter the canvas — promotion is always an explicit click.
 
-One further op, **`inquire`** (`run_inquiry` in `operations.py`), answers a free-text question
+One further op, **`inquire`** (`run_inquiry` in `agents/operations/inquiry.py`), answers a free-text question
 grounded in the corpus: the command bar's interpreter classifies an utterance as an **`ask`** and
 enqueues it, the backend pools the analyst's selection, or a semantic search when nothing is selected, and
 the analyst persona streams a cited answer (numbered plans allowed) into a `ResultNode`. It is a
 deliberately **out-of-grammar convenience** — a Query-shaped read that **writes no structure** (no
 `OperationRecord`, no promotion), so the typed graph grammar and P1–P5 are untouched; correctness
-rests on the existing handle machinery (`validate_handles` drops invented handles, every citation
-is a live `CiteBadge`). The `InquireCard` lists the grounding sources so the pool is auditable.
+rests on the handle table (only handles in `citation_map` become links). The `InquireCard` lists the grounding sources so the pool is auditable.
 
 Two further one-shot, non-streaming helpers sit outside the grammar the same way, each a single
 call that reads nothing from the database: **`POST /gist`** (`agents/gist.py`) labels a hovered
@@ -266,7 +272,15 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
 - TanStack Router (file routes) · TanStack Query v5 for server state · Zustand + immer for UI
   state · Tailwind with design-system tokens (never hardcode `bg-white`, `zinc-*`, or raw hex).
 - Feature modules in `src/features/{feature}/`; workspace state + op log in
-  `src/stores/workspace-store.ts` / `workspace-ops.ts` (localStorage-persisted per corpus).
+  `src/stores/workspace-store.ts` / `workspace-ops.ts` (IndexedDB, per corpus).
+- **Undo** (`workspace-history.ts`) restores workspace and log together, so replay still holds. All
+  changes made in one event are one step. Never write to `workspaces` outside `edit`/`amend`.
+- **`WorkspaceCanvas.tsx` only composes hooks** (`useCanvasNodes`, `useCanvasSelection`,
+  `useNodeMenus`, `useConnections`, …). Put new behavior in a hook, not in the component. Agent
+  requests are built in `requests.ts`.
+- Sources and Spaces collapse and resize (`ui-store.panels`). `SpacesHeader` holds the lens chip with
+  its counts once; panel headers carry only a title and a composition pill.
+- Pills are placed `PILL_ROW_STEP` apart (`layout.ts`), which is taller than any pill at any zoom.
 - Layout: Sources (reader) | Workspace (command-bar strip above a React Flow canvas with
   floating overlays: claim status cluster, controls (add-node menu, zoom, tidy, balance,
   export, settings — the gear holds zoom detail + the workbench model, keeping the strip to
@@ -332,8 +346,8 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
   nearest-neighbour query over the claim text lets the majority voice of a corpus fill the pool: on
   the Immunology corpus (five lab papers, one clinical trial) the old flat top-12 returned 10/1 with
   the trial's outcome evidence absent entirely, because an abstract claim ("improves patient
-  outcomes") sits far from numeric grounds ("27.7% versus 36.0%"). `_retrieve_evidence`
-  (`agents/hypothesis.py`) now searches to `_SEARCH_DEPTH`, round-robins candidates across source
+  outcomes") sits far from numeric grounds ("27.7% versus 36.0%"). `retrieve_evidence`
+  (`agents/operations/retrieval.py`) now searches to `_SEARCH_DEPTH`, round-robins candidates across source
   documents (`_interleave_by_document`), and in `_apply_quota` **admits each document's first piece
   unconditionally** before capping the rest at `_PER_DOCUMENT_LIMIT` under the type quota. The
   unconditional first slot is the load-bearing part: with more source documents than
@@ -383,8 +397,9 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
   the typed graph grammar at six Toulmin kinds plus `theme`, so `ADMISSIBLE`, `check_well_formed`,
   P1–P5 and `grammar.gen.ts` are all untouched. Adding a node kind to carry tables would be a
   formalism change masquerading as a pipeline fix.
-- **A failed model call is an error, never an empty finding.** `classify_stances` raises when the
-  provider fails or the reply cannot be parsed; returning neutral stances told the analyst "No
+- **A failed model call is an error, never an empty finding.** Stance runs in batches of 8, a skipped
+  item is asked again once, and an item still unjudged is left out of the tally and reported.
+  `MODEL_ERRORS` become an `error` event or a 502 with `describe_failure`; returning neutral stances told the analyst "No
   bearing evidence" when nothing had been judged.
 - **Commit before dispatch, delete rows before objects.** Routes use `DbSession`
   (`scope="function"`), so the transaction commits before the response is sent, and the pipeline

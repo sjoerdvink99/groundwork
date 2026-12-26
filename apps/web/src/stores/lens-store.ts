@@ -4,7 +4,7 @@ import type { EvidencePiece, OperationResultPayload } from "@/lib/types";
 
 export type LensStance = "support" | "attack" | "mixed";
 
-export interface SubstrateLens {
+interface SubstrateLens {
   resultId: string;
   label: string;
   stanceByArgument: Record<string, LensStance>;

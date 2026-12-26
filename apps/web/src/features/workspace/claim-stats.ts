@@ -44,7 +44,7 @@ export function runningClaimIds(results: WorkspaceResult[]): Set<string> {
   return ids;
 }
 
-export interface LeadingClaim {
+interface LeadingClaim {
   id: string;
   margin: number;
 }

@@ -69,7 +69,7 @@ export function CompareCard({
     return (
       <Card title="Argument Comparison">
         <p className="text-[10px] leading-relaxed text-muted-foreground">
-          Nothing to compare — select at least two claim-bearing arguments.
+          Nothing to compare. Select at least two arguments that have a claim.
         </p>
       </Card>
     );

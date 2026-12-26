@@ -31,7 +31,37 @@ function defaultEncodings(): Record<SubstrateSpace, PanelEncoding> {
   >;
 }
 
+export type SidePanel = "sources" | "spaces";
+
+interface PanelLayout {
+  width: number;
+  collapsed: boolean;
+}
+
+const PANEL_LIMITS: Record<SidePanel, { min: number; max: number }> = {
+  sources: { min: 220, max: 460 },
+  spaces: { min: 380, max: 860 },
+};
+
+const SPACES_SHARE = 0.34;
+
+function clampWidth(panel: SidePanel, width: number): number {
+  const { min, max } = PANEL_LIMITS[panel];
+  return Math.min(Math.max(Math.round(width), min), max);
+}
+
+function defaultPanels(): Record<SidePanel, PanelLayout> {
+  const viewport = typeof window === "undefined" ? 1440 : window.innerWidth;
+  return {
+    sources: { width: 260, collapsed: false },
+    spaces: { width: clampWidth("spaces", viewport * SPACES_SHARE), collapsed: false },
+  };
+}
+
 interface UIState {
+  panels: Record<SidePanel, PanelLayout>;
+  resizePanel: (panel: SidePanel, delta: number) => void;
+  setPanelCollapsed: (panel: SidePanel, collapsed: boolean) => void;
   visibleComponents: Record<ToulminComponentType, boolean>;
   selectionScope: SelectionScope;
   showEdges: boolean;
@@ -54,6 +84,19 @@ interface UIState {
 export const useUIStore = create<UIState>()(
   persist(
     immer((set) => ({
+      panels: defaultPanels(),
+
+      resizePanel: (panel, delta) =>
+        set((state) => {
+          const layout = state.panels[panel];
+          layout.width = clampWidth(panel, layout.width + delta);
+        }),
+
+      setPanelCollapsed: (panel, collapsed) =>
+        set((state) => {
+          state.panels[panel].collapsed = collapsed;
+        }),
+
       visibleComponents: Object.fromEntries(ALL_COMPONENT_TYPES.map((t) => [t, true])) as Record<
         ToulminComponentType,
         boolean
@@ -114,6 +157,7 @@ export const useUIStore = create<UIState>()(
     {
       name: "groundwork-ui",
       partialize: (s) => ({
+        panels: s.panels,
         visibleComponents: s.visibleComponents,
         selectionScope: s.selectionScope,
         showEdges: s.showEdges,

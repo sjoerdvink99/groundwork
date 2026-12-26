@@ -64,7 +64,7 @@ and to a warrant that licenses the inference, with a confidence/coverage indicat
 **Goal.** Decide whether to believe a specific assertion, and record that judgement.
 **Trigger.** Authors a claim (or selects a corpus claim) and asks "does the corpus support
 this?"
-**Behaviour.** Marshal corroborating vs. contradicting evidence, return a support verdict,
+**Behaviour.** Find corroborating vs. contradicting evidence, return a support verdict,
 and let the analyst commit a standing judgement (confirmed / questioned / rejected) that
 persists and propagates to the brief.
 - **DR4.1** A single claim yields a support gauge with corroborating and contradicting sides.
@@ -135,6 +135,5 @@ tables, findings with resolved citations, assessed items — as Markdown / repor
 | S8 Trace impact     | `impact`             | stance lens                 | Strong |
 | S9 Export           | brief builder        | —                           | Strong |
 
-The refinement plan that closed the formerly weak rows lives in
-`docs/workbench-refinement.md`; `rebuttal` and `complete` now generate promotable
+The current refinement plan is in `docs/refinement-plan.md`. `rebuttal` and `complete` now generate promotable
 candidates as well (see `docs/interaction-model.md` §9).

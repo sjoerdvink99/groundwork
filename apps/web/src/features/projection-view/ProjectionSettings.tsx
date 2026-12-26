@@ -93,7 +93,7 @@ export function ProjectionSettings() {
       <button
         onClick={() => setOpen((v) => !v)}
         aria-label="Visualization settings"
-        className={`flex h-7 w-7 items-center justify-center rounded-md border bg-card/80 backdrop-blur transition-colors hover:bg-accent ${
+        className={`flex h-6 w-6 items-center justify-center rounded transition-colors hover:bg-accent ${
           open ? "text-foreground" : "text-muted-foreground"
         }`}
       >
@@ -101,7 +101,7 @@ export function ProjectionSettings() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-9 w-60 overflow-hidden rounded-lg border bg-popover shadow-xl">
+        <div className="absolute right-0 top-8 z-40 w-60 overflow-hidden rounded-lg border bg-popover shadow-xl">
           <div className="border-b px-3 py-2.5">
             <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               Selection scope
@@ -135,7 +135,7 @@ export function ProjectionSettings() {
             <ToggleRow
               icon={<Waypoints size={13} />}
               label="Claim relations"
-              hint="Relations between claims in different arguments — corroborates, replicates, refines, contends"
+              hint="Relations between claims in different arguments, such as corroborates or refines"
               checked={showEdges && showCorpusRelations}
               disabled={!showEdges}
               indented

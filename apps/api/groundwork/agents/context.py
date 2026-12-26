@@ -4,6 +4,8 @@ from uuid import UUID
 from groundwork_shared.enums import OperationType, UseCase
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from groundwork.agents.reporting import Reporter
+from groundwork.llm.provider import LLMProvider
 from groundwork.repositories.embedding import EmbeddingRepository
 
 
@@ -24,25 +26,23 @@ class OperationContext:
     corpus_id: UUID
     session: AsyncSession
     embedding_repo: EmbeddingRepository
-    selected_argument_ids: list[UUID]
+    provider: LLMProvider
+    reporter: Reporter
+    selected_argument_ids: list[UUID] = field(default_factory=list)
     authored_claims: list[AuthoredClaimInput] = field(default_factory=list)
     semantic_groups: list[SemanticGroupInput] = field(default_factory=list)
+    hint: str | None = None
 
     def grouped_argument_ids(self) -> list[UUID]:
-        seen: set[UUID] = set()
-        ordered: list[UUID] = []
-        for group in self.semantic_groups:
-            for argument_id in group.argument_ids:
-                if argument_id not in seen:
-                    seen.add(argument_id)
-                    ordered.append(argument_id)
-        return ordered
+        return list(
+            dict.fromkeys(
+                argument_id for group in self.semantic_groups for argument_id in group.argument_ids
+            )
+        )
 
 
 @dataclass
-class AgentContext:
+class AgentTurn:
     query: str
     use_case: UseCase
-    operation: OperationType | None
-    hint: str | None
-    op_ctx: OperationContext
+    operation: OperationType

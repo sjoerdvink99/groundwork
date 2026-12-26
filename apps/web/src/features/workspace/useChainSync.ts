@@ -60,9 +60,11 @@ export function useChainSync(corpusId: string) {
   const storeNodes = useWorkspaceStore((s) => s.workspaces[corpusId]?.nodes ?? EMPTY_NODES);
   const storeResults = useWorkspaceStore((s) => s.workspaces[corpusId]?.results ?? EMPTY_RESULTS);
   const manualEdges = useWorkspaceStore((s) => s.workspaces[corpusId]?.edges ?? EMPTY_EDGES);
-  const curateResult = useWorkspaceStore((s) => s.curateResult);
+  const restores = useWorkspaceStore((s) => s.histories[corpusId]?.restores ?? 0);
+  const followCuration = useWorkspaceStore((s) => s.followCuration);
 
   const snapshots = useRef(new Map<string, ClaimSnapshot>());
+  const seenRestores = useRef(restores);
   const [restoredResults] = useState(() => new Set(storeResults.map((r) => r.id)));
 
   const presentComponents = useMemo(() => {
@@ -81,6 +83,8 @@ export function useChainSync(corpusId: string) {
   );
 
   useEffect(() => {
+    const restored = seenRestores.current !== restores;
+    seenRestores.current = restores;
     for (const result of storeResults) {
       if (!isStancePayload(result.payload)) continue;
 
@@ -94,7 +98,7 @@ export function useChainSync(corpusId: string) {
 
         const previous = snapshots.current.get(snapshotKey);
         snapshots.current.set(snapshotKey, { present, links });
-        if (!previous && restoredResults.has(result.id)) continue;
+        if (restored || (!previous && restoredResults.has(result.id))) continue;
 
         const events = emptyEvents();
         for (const [key, stance] of links) {
@@ -117,7 +121,15 @@ export function useChainSync(corpusId: string) {
         if (changed) next = withClaimPieces(next, claim.id, pieces);
       }
 
-      if (next !== result.payload) curateResult(corpusId, result.id, next);
+      if (next !== result.payload) followCuration(corpusId, result.id, next);
     }
-  }, [storeResults, presentComponents, linkOverlays, corpusId, curateResult, restoredResults]);
+  }, [
+    storeResults,
+    presentComponents,
+    linkOverlays,
+    corpusId,
+    restores,
+    followCuration,
+    restoredResults,
+  ]);
 }

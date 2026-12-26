@@ -15,6 +15,16 @@ interface Props {
   onChangeText: (text: string) => void;
 }
 
+function focusOnceVisible(element: HTMLElement): () => void {
+  let frame = 0;
+  const attempt = () => {
+    element.focus({ preventScroll: true });
+    if (document.activeElement !== element) frame = requestAnimationFrame(attempt);
+  };
+  attempt();
+  return () => cancelAnimationFrame(frame);
+}
+
 function keepFocus(e: React.MouseEvent) {
   e.preventDefault();
   e.stopPropagation();
@@ -34,14 +44,11 @@ export function AuthoredText({
   const [draft, setDraft] = useState(text);
   const [suggestion, setSuggestion] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
-  const { mutate, reset, isPending, isError } = useDraftComponent();
+  const { mutate, reset, isPending, error } = useDraftComponent();
   const seeded = draft.trim().length > 0;
 
   useEffect(() => {
-    if (editing) {
-      ref.current?.focus();
-      return;
-    }
+    if (editing) return ref.current ? focusOnceVisible(ref.current) : undefined;
     setSuggestion("");
     reset();
   }, [editing, reset]);
@@ -136,7 +143,7 @@ export function AuthoredText({
             onClick={requestDraft}
             title={
               seeded
-                ? `Draft this ${label} from your note — you review it before it lands`
+                ? `Draft this ${label} from your note. You review it before it is saved.`
                 : "Jot a rough note first, then the model can phrase it"
             }
             className="nodrag inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-accent disabled:opacity-40"
@@ -144,9 +151,7 @@ export function AuthoredText({
             {isPending ? <Loader2 size={10} className="animate-spin" /> : <Sparkles size={10} />}
             Draft
           </button>
-          {isError && (
-            <span className="text-[9px] text-muted-foreground">Could not draft that.</span>
-          )}
+          {error && <span className="text-[9px] text-destructive">{error.message}</span>}
         </div>
       )}
     </div>

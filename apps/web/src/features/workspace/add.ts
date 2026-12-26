@@ -44,7 +44,7 @@ export function addComponentAt(
   useWorkspaceStore.getState().addNodes(corpusId, [componentInput(component, position)]);
 }
 
-export interface GeneratedComponent {
+interface GeneratedComponent {
   key: string;
   argumentId: string;
   componentType: ToulminComponentType;
@@ -64,7 +64,7 @@ export function addGenerated(corpusId: string, components: GeneratedComponent[])
   useWorkspaceStore.getState().addNodes(corpusId, inputs);
 }
 
-export type HandleRef = { componentId?: string; argumentId?: string } | null;
+type HandleRef = { componentId?: string; argumentId?: string } | null;
 
 export function citationResolver(
   citationMap?: Record<string, CitationHandle>,

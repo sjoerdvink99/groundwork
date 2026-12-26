@@ -5,6 +5,7 @@ from typing import Protocol
 
 from celery import chain, chord, group
 from groundwork_shared.enums import PipelineStage
+from groundwork_shared.llm import MODEL_ERRORS, describe_failure
 from groundwork_shared.models import PipelineRunModel
 from sqlalchemy import select
 
@@ -75,7 +76,8 @@ def run_pipeline(
 @celery_app.task(name="groundwork_worker.tasks.orchestrate.fail_pipeline")
 def fail_pipeline(request: FailedRequest, exc: Exception, traceback: object, run_id: str) -> None:
     stage = request.task.rsplit(".", 1)[-1]
-    message = f"{stage} failed: {type(exc).__name__}"
+    cause = describe_failure(exc) if isinstance(exc, MODEL_ERRORS) else type(exc).__name__
+    message = f"{stage} failed: {cause}"
     asyncio.run(_mark_failed(run_id, message))
     publish_run_failed(run_id, message)
 

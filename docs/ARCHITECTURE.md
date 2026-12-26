@@ -17,7 +17,7 @@ Stores             PostgreSQL for the graph, Qdrant for vectors, MinIO for files
 | `apps/web` | The interface |
 | `apps/api` | The HTTP API and the agent |
 | `apps/worker` | The extraction pipeline, which also runs from the command line |
-| `packages/shared` | Database models, shared types, and the graph grammar |
+| `packages/shared` | Database models, shared types, the graph grammar, and the model interface |
 
 ## Backend layers
 
@@ -57,6 +57,12 @@ shared pool does not survive a fork.
 Every request names an operation. The operation computes a result, the canvas shows it as a card, and
 the model explains it. Steps and progress are streamed while the work runs. See
 [agent.md](agent.md).
+
+## Models
+
+`groundwork_shared/llm` is the only code that calls a chat model. The API and the worker both use its
+`ChatModel` interface, so a new provider is added in one place. Embeddings are separate and always use
+the endpoint in `.env`. See [agent.md](agent.md#choosing-a-model).
 
 ## Frontend state
 

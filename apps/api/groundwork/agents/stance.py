@@ -4,11 +4,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from groundwork_shared.enums import Stance
+from groundwork_shared.llm import ChatModel, LlmMessage, ModelReplyError
 
 from groundwork.agents.parsing import extract_json_array, text_field
-from groundwork.llm.errors import ModelReplyError
-from groundwork.llm.provider import LLMProvider
-from groundwork.llm.types import LlmMessage
 
 _CLAIM_PREVIEW = 220
 _BATCH_SIZE = 8
@@ -108,7 +106,7 @@ class StanceTask:
 
 
 async def _judge_batch(
-    task: StanceTask, candidates: list[str], provider: LLMProvider
+    task: StanceTask, candidates: list[str], model: ChatModel
 ) -> list[StanceJudgment | None]:
     judged: dict[int, StanceJudgment] = {}
     for _ in range(_ATTEMPTS):
@@ -128,7 +126,7 @@ async def _judge_batch(
                 ),
             ),
         ]
-        reply = _read_judgments(await provider.complete(messages, temperature=0.0), len(pending))
+        reply = _read_judgments(await model.complete(messages, temperature=0.0), len(pending))
         for position, judgment in (reply or {}).items():
             judged[pending[position]] = judgment
     if not judged:
@@ -139,14 +137,14 @@ async def _judge_batch(
 async def judge_stances(
     tasks: list[StanceTask],
     candidates: list[str],
-    provider: LLMProvider,
+    model: ChatModel,
     on_judged: Callable[[int], None],
 ) -> list[list[StanceJudgment | None]]:
     slots = asyncio.Semaphore(_MAX_PARALLEL_BATCHES)
 
     async def judge(task: StanceTask, batch: list[str]) -> list[StanceJudgment | None]:
         async with slots:
-            judgments = await _judge_batch(task, batch, provider)
+            judgments = await _judge_batch(task, batch, model)
         on_judged(len(batch))
         return judgments
 

@@ -5,8 +5,9 @@ import {
   useConfigureSlot,
   useResetSlot,
   type LlmProvider,
+  type LlmSessionStatus,
   type LlmSlot,
-  type SlotStatus,
+  type SlotRequest,
 } from "./api";
 
 const TAB = "flex-1 rounded px-2 py-1 text-[11px] font-medium transition-colors";
@@ -16,12 +17,20 @@ const LABEL = "block text-[10px] font-medium text-muted-foreground";
 
 interface Props {
   slot: LlmSlot;
-  status: SlotStatus;
-  defaultOpenaiModel: string;
+  session: LlmSessionStatus;
   estimateCorpusId?: string;
 }
 
-export function ProviderEditor({ slot, status, defaultOpenaiModel, estimateCorpusId }: Props) {
+const PROVIDERS: { value: LlmProvider; label: string }[] = [
+  { value: "claude", label: "Claude" },
+  { value: "local", label: "Local" },
+  { value: "openai", label: "OpenAI" },
+];
+
+export function ProviderEditor({ slot, session, estimateCorpusId }: Props) {
+  const status = session[slot];
+  const defaultOpenaiModel = session.openai_default_model;
+  const offered = PROVIDERS.filter(({ value }) => value !== "claude" || session.claude_available);
   const [provider, setProvider] = useState<LlmProvider>(status.provider);
   const [baseUrl, setBaseUrl] = useState(
     status.provider === "local" ? status.base_url : "http://localhost:11434/v1",
@@ -32,25 +41,36 @@ export function ProviderEditor({ slot, status, defaultOpenaiModel, estimateCorpu
   const [openaiModel, setOpenaiModel] = useState(
     status.provider === "openai" ? status.model : defaultOpenaiModel,
   );
+  const [claudeModel, setClaudeModel] = useState(
+    status.provider === "claude" ? status.model : session.claude_default_model,
+  );
   const [apiKey, setApiKey] = useState("");
 
   const configure = useConfigureSlot(slot);
   const reset = useResetSlot(slot);
 
-  const canSubmit =
-    provider === "local"
-      ? Boolean(baseUrl.trim() && localModel.trim())
-      : Boolean(apiKey.trim() || status.key_hint);
+  const requests: Record<LlmProvider, SlotRequest> = {
+    claude: { provider: "claude", model: claudeModel.trim() },
+    local: { provider: "local", base_url: baseUrl.trim(), model: localModel.trim() },
+    openai: { provider: "openai", model: openaiModel.trim(), api_key: apiKey.trim() },
+  };
+  const complete: Record<LlmProvider, boolean> = {
+    claude: true,
+    local: Boolean(baseUrl.trim() && localModel.trim()),
+    openai: Boolean(apiKey.trim() || status.key_hint),
+  };
+  const estimatedModels: Record<LlmProvider, string> = {
+    claude: claudeModel,
+    local: localModel,
+    openai: openaiModel.trim() || defaultOpenaiModel,
+  };
+  const canSubmit = complete[provider];
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!canSubmit || configure.isPending) return;
     try {
-      await configure.mutateAsync(
-        provider === "local"
-          ? { provider, base_url: baseUrl.trim(), model: localModel.trim() }
-          : { provider, model: openaiModel.trim(), api_key: apiKey.trim() },
-      );
+      await configure.mutateAsync(requests[provider]);
       setApiKey("");
     } catch {}
   }
@@ -59,23 +79,43 @@ export function ProviderEditor({ slot, status, defaultOpenaiModel, estimateCorpu
     <>
       <form onSubmit={handleSubmit} className="space-y-2.5 p-3">
         <div className="flex gap-1 rounded-md bg-muted p-0.5">
-          {(["local", "openai"] as const).map((p) => (
+          {offered.map(({ value, label }) => (
             <button
-              key={p}
+              key={value}
               type="button"
-              onClick={() => setProvider(p)}
+              onClick={() => setProvider(value)}
               className={`${TAB} ${
-                provider === p
+                provider === value
                   ? "bg-card text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {p === "local" ? "Local" : "OpenAI"}
+              {label}
             </button>
           ))}
         </div>
 
-        {provider === "local" ? (
+        {provider === "claude" && (
+          <div className="space-y-1">
+            <label htmlFor={`${slot}-claude-model`} className={LABEL}>
+              Model
+            </label>
+            <input
+              id={`${slot}-claude-model`}
+              value={claudeModel}
+              onChange={(e) => setClaudeModel(e.target.value)}
+              placeholder={session.claude_default_model}
+              autoComplete="off"
+              spellCheck={false}
+              className={FIELD}
+            />
+            <p className="text-[10px] leading-relaxed text-muted-foreground">
+              Uses the Claude Code login on this computer. Calls count toward your plan limits.
+            </p>
+          </div>
+        )}
+
+        {provider === "local" && (
           <div className="space-y-2">
             <div className="space-y-1">
               <label htmlFor={`${slot}-endpoint`} className={LABEL}>
@@ -106,7 +146,9 @@ export function ProviderEditor({ slot, status, defaultOpenaiModel, estimateCorpu
               />
             </div>
           </div>
-        ) : (
+        )}
+
+        {provider === "openai" && (
           <div className="space-y-2">
             <div className="space-y-1">
               <label htmlFor={`${slot}-key`} className={LABEL}>
@@ -184,7 +226,7 @@ export function ProviderEditor({ slot, status, defaultOpenaiModel, estimateCorpu
         <ExtractionCost
           corpusId={estimateCorpusId}
           provider={provider}
-          model={provider === "local" ? localModel : openaiModel.trim() || defaultOpenaiModel}
+          model={estimatedModels[provider]}
         />
       )}
     </>

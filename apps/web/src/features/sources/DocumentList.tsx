@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Clock, Trash2 } from "lucide-react";
 import type { Document } from "@/lib/types";
 import { useDeleteDocument } from "@/features/corpus/api";
-import { useSelectionStore } from "@/stores/selection-store";
 import { CoverageBar } from "./CoverageBar";
 import { documentMeta } from "./document-meta";
 
@@ -50,30 +49,6 @@ function DocumentRow({
 }) {
   const [confirming, setConfirming] = useState(false);
   const deleteMutation = useDeleteDocument(corpusId);
-  const setHoveredDocument = useSelectionStore((s) => s.setHoveredDocument);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(
-    () => () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      const { hoveredDocumentId } = useSelectionStore.getState();
-      if (hoveredDocumentId === doc.id) setHoveredDocument(null);
-    },
-    [doc.id, setHoveredDocument],
-  );
-
-  function handleMouseEnter() {
-    timerRef.current = setTimeout(() => setHoveredDocument(doc.id), 2000);
-  }
-
-  function handleMouseLeave() {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    setHoveredDocument(null);
-  }
-
   const displayName = doc.title.trim() || doc.filename;
   const metaParts = [
     fileKind(doc.filename),
@@ -92,8 +67,6 @@ function DocumentRow({
   return (
     <div
       onClick={onSelect}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
       className={`group flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 transition-colors ${
         selected ? "bg-accent" : "hover:bg-accent/40"
       }`}

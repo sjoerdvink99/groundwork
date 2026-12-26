@@ -2,10 +2,8 @@ from typing import cast
 
 import pytest
 from groundwork.agents.stance import _BATCH_SIZE, _coerce, claim_task, judge_stances
-from groundwork.llm.errors import ModelReplyError
-from groundwork.llm.provider import LLMProvider
-from groundwork.llm.types import LlmMessage
 from groundwork_shared.enums import Stance
+from groundwork_shared.llm import ChatModel, LlmMessage, ModelReplyError
 
 
 def test_neutral_judgments_are_forced_to_zero_confidence():
@@ -45,7 +43,7 @@ async def _judge(provider: _Provider, candidates: list[str], counted: list[int] 
     [judgments] = await judge_stances(
         [claim_task("a claim")],
         candidates,
-        cast(LLMProvider, provider),
+        cast(ChatModel, provider),
         (counted if counted is not None else []).append,
     )
     return judgments

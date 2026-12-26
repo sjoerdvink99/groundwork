@@ -41,6 +41,7 @@ The response is a stream of server-sent events.
 | `citation_map` | The handles the explanation may cite, and the component behind each one |
 | `operation.result` | The structured result |
 | `message.delta` | The next piece of the explanation |
+| `message.reset` | The explanation starts over, so the text so far is dropped |
 | `error` | A message the analyst can read |
 | `agent.done` | The end of the run, with `complete` or `error` |
 
@@ -154,7 +155,20 @@ and drops the rest.
 ## Choosing a model
 
 There are two slots. `extraction` is used by the pipeline and `workbench` by everything in this
-document. Each slot can use a local endpoint or OpenAI, and can change while the system runs.
+document. Each slot can use Claude, a local endpoint, or OpenAI, and can change while the system runs.
+`LLM_PROVIDER` in `.env` sets the default.
+
+Both apps call models through `ChatModel` in `groundwork_shared/llm`. It has one version for Claude
+and one for every endpoint that follows the OpenAI API.
+
+**Claude** runs the `claude` program on the computer that runs Groundwork, with its login and without
+tools or personal settings. API keys in the environment are ignored, so calls count toward the plan.
+A plan is for its owner's own use. A server for other people needs an API key or a local model. The
+option is hidden when `claude` is not installed.
+
+Claude's safeguards sometimes stop an answer, mostly on biomedical text. Claude Code then answers
+again with an older model. The stream sends `message.reset`, and a step names both models. The
+extraction report counts the answers of each model.
 
 - Keys stay in the memory of the API process. They are forgotten on reset, when the tab closes, after
   a period without use, and on restart. The browser holds only a session cookie it cannot read.
@@ -162,7 +176,7 @@ document. Each slot can use a local endpoint or OpenAI, and can change while the
   session id and asks the API for the key over an internal route that needs
   `WORKER_INTERNAL_SECRET`.
 - Embeddings always use the model from `.env`. Vectors from two models cannot be compared.
-- `sampling_params` leaves out settings that reasoning models reject.
+- Reasoning models receive no temperature, because they reject it. Claude Code has no such setting.
 - The session is bound with a dependency, not a middleware. A middleware runs in another task, where
   the stream would not see it.
 

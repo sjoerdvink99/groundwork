@@ -1,18 +1,14 @@
 import pytest
 from groundwork_shared.enums import ClaimType, QualifierStrength, RelationSource, WarrantType
+from groundwork_worker.extraction.passages import apply_semantic_corrections, is_valid_argument
+from groundwork_worker.extraction.storage import backing_source, claim_key
+from groundwork_worker.extraction.warrants import word_overlap
 from groundwork_worker.prompts.schemas import (
     ArgumentOutput,
     BackingOutput,
     ClaimOutput,
     QualifierOutput,
     WarrantOutput,
-)
-from groundwork_worker.tasks.extract import (
-    _apply_semantic_corrections,
-    _backing_source,
-    _claim_key,
-    _is_valid_argument,
-    _word_overlap,
 )
 
 
@@ -44,17 +40,17 @@ def make_argument(
 
 
 def test_short_claim_is_rejected():
-    assert _is_valid_argument(make_argument("Short claim text"), "A much longer segment") is False
+    assert is_valid_argument(make_argument("Short claim text"), "A much longer segment") is False
 
 
 def test_claim_echoing_the_whole_segment_is_rejected():
     text = "Carbon emissions have increased dramatically over the past decade"
-    assert _is_valid_argument(make_argument(text), text) is False
+    assert is_valid_argument(make_argument(text), text) is False
 
 
 def test_claim_echoing_the_segment_with_padding_is_rejected():
     text = "Carbon emissions have increased dramatically"
-    assert _is_valid_argument(make_argument("  " + text), text) is False
+    assert is_valid_argument(make_argument("  " + text), text) is False
 
 
 def test_substantive_claim_is_accepted():
@@ -63,12 +59,12 @@ def test_substantive_claim_is_accepted():
         "dramatically over the past fifty years."
     )
     argument = make_argument("Carbon emissions have increased dramatically since industrialisation")
-    assert _is_valid_argument(argument, segment) is True
+    assert is_valid_argument(argument, segment) is True
 
 
 def test_a_thin_reasoning_trace_no_longer_destroys_the_warrant():
     argument = make_argument(warrant_trace="Short reasoning here only")
-    assert _apply_semantic_corrections(argument).warrant is not None
+    assert apply_semantic_corrections(argument).warrant is not None
 
 
 def test_strong_qualifier_is_downgraded_when_the_claim_hedges():
@@ -76,7 +72,7 @@ def test_strong_qualifier_is_downgraded_when_the_claim_hedges():
         claim_text="Carbon emissions may suggest a warming trend in the atmosphere",
         qualifier_strength=QualifierStrength.STRONG,
     )
-    qualifier = _apply_semantic_corrections(argument).qualifier
+    qualifier = apply_semantic_corrections(argument).qualifier
     assert qualifier is not None
     assert qualifier.strength == QualifierStrength.MODERATE
 
@@ -86,58 +82,58 @@ def test_strong_qualifier_survives_an_unhedged_claim():
         claim_text="Carbon emissions cause global temperature increases unambiguously",
         qualifier_strength=QualifierStrength.STRONG,
     )
-    qualifier = _apply_semantic_corrections(argument).qualifier
+    qualifier = apply_semantic_corrections(argument).qualifier
     assert qualifier is not None
     assert qualifier.strength == QualifierStrength.STRONG
 
 
 def test_claim_key_is_stable_under_case_and_whitespace():
-    assert _claim_key("Emissions  are Rising") == _claim_key("emissions are rising")
+    assert claim_key("Emissions  are Rising") == claim_key("emissions are rising")
 
 
 def test_claim_key_separates_different_claims():
-    assert _claim_key("Emissions are rising") != _claim_key("Emissions are falling")
+    assert claim_key("Emissions are rising") != claim_key("Emissions are falling")
 
 
 def test_word_overlap_identical_strings():
-    assert _word_overlap("climate change causes warming", "climate change causes warming") == (
+    assert word_overlap("climate change causes warming", "climate change causes warming") == (
         pytest.approx(1.0)
     )
 
 
 def test_word_overlap_completely_different_strings():
-    assert _word_overlap("apple orange banana", "dog cat fish") == pytest.approx(0.0)
+    assert word_overlap("apple orange banana", "dog cat fish") == pytest.approx(0.0)
 
 
 def test_word_overlap_partial_overlap():
-    assert 0.0 < _word_overlap("climate change is real", "climate change is disputed") < 1.0
+    assert 0.0 < word_overlap("climate change is real", "climate change is disputed") < 1.0
 
 
 def test_word_overlap_empty_strings():
-    assert _word_overlap("", "") == pytest.approx(0.0)
+    assert word_overlap("", "") == pytest.approx(0.0)
 
 
 def test_word_overlap_is_case_insensitive():
-    assert _word_overlap("Climate Change", "climate change") == pytest.approx(1.0)
+    assert word_overlap("Climate Change", "climate change") == pytest.approx(1.0)
 
 
 def test_backing_source_external_when_reference_present():
     backing = BackingOutput(
         text="Prior study", quote="Smith 2019", source_ref="Smith et al. 2019", source_year=2019
     )
-    assert _backing_source(backing, 2022) == RelationSource.EXTERNAL
+    assert backing_source(backing, 2022) == RelationSource.EXTERNAL
 
 
 def test_backing_source_external_when_older_than_document():
     backing = BackingOutput(text="Earlier finding", quote="q", source_ref=None, source_year=2015)
-    assert _backing_source(backing, 2022) == RelationSource.EXTERNAL
+    assert backing_source(backing, 2022) == RelationSource.EXTERNAL
 
 
 def test_backing_source_same_doc_without_reference():
     backing = BackingOutput(text="As stated above", quote="q", source_ref=None, source_year=None)
-    assert _backing_source(backing, 2022) == RelationSource.SAME_DOC
+    assert backing_source(backing, 2022) == RelationSource.SAME_DOC
 
 
 def test_backing_source_same_doc_when_year_matches_document():
     backing = BackingOutput(text="Table 3", quote="q", source_ref=None, source_year=2022)
-    assert _backing_source(backing, 2022) == RelationSource.SAME_DOC
+    assert backing_source(backing, 2022) == RelationSource.SAME_DOC

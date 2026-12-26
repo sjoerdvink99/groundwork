@@ -6,7 +6,6 @@ interface SelectionState {
   selectedComponentIds: Set<string>;
   agentHighlightedIds: Set<string>;
   citationHoverComponentId: string | null;
-  hoveredDocumentId: string | null;
   hoveredComponentId: string | null;
   hoveredArgumentId: string | null;
   hoveredWorkspaceNodeId: string | null;
@@ -18,7 +17,6 @@ interface SelectionState {
   setAgentHighlights: (ids: string[]) => void;
   clearAgentHighlights: () => void;
   setCitationHover: (componentId: string | null) => void;
-  setHoveredDocument: (id: string | null) => void;
   setHoveredComponent: (id: string | null) => void;
   setHoveredArgument: (id: string | null) => void;
   setHoveredWorkspaceNode: (id: string | null) => void;
@@ -30,7 +28,6 @@ export const useSelectionStore = create<SelectionState>()(
     selectedComponentIds: new Set<string>(),
     agentHighlightedIds: new Set<string>(),
     citationHoverComponentId: null,
-    hoveredDocumentId: null,
     hoveredComponentId: null,
     hoveredArgumentId: null,
     hoveredWorkspaceNodeId: null,
@@ -71,11 +68,6 @@ export const useSelectionStore = create<SelectionState>()(
     setCitationHover: (componentId) =>
       set((state) => {
         state.citationHoverComponentId = componentId;
-      }),
-
-    setHoveredDocument: (id) =>
-      set((state) => {
-        state.hoveredDocumentId = id;
       }),
 
     setHoveredComponent: (id) =>

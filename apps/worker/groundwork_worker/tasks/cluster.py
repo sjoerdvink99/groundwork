@@ -5,19 +5,19 @@ import hdbscan
 import numpy as np
 import umap
 from groundwork_shared.enums import PipelineStage
+from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS, ChatModel
 from groundwork_shared.models import ClaimModel, TopicClusterModel
-from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from sqlalchemy import delete, select, update
 
 from groundwork_worker._db import get_session
 from groundwork_worker._qdrant import scroll_components
 from groundwork_worker.app import celery_app
+from groundwork_worker.config import get_config
 from groundwork_worker.llm import (
-    LlmBackend,
-    extraction_config,
-    get_llm_backend,
-    structured_completion,
+    as_messages,
+    extraction_model,
 )
+from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
 from groundwork_worker.prompts.cluster_labels import build_cluster_labels_prompt
 from groundwork_worker.prompts.schemas import ClusterLabelsOutput
@@ -34,7 +34,7 @@ _LABEL_STOPWORDS = frozenset(
 @celery_app.task(
     name="groundwork_worker.tasks.cluster.cluster_claims",
     bind=True,
-    autoretry_for=(RateLimitError, APIConnectionError, APITimeoutError, InternalServerError),
+    autoretry_for=RETRYABLE_MODEL_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,
@@ -50,7 +50,10 @@ def cluster_claims(self, run_id: str, corpus_id: str, session_id: str | None = N
 
 async def _cluster_and_mark(run_id: str, corpus_id: str, session_id: str | None) -> None:
     await mark_stage(run_id, PipelineStage.CLUSTERING, 0.7)
-    await cluster_corpus(corpus_id, session_id=session_id)
+    metrics = RunMetrics(run_id)
+    async with metrics.stage("cluster"):
+        await cluster_corpus(corpus_id, session_id=session_id)
+    await metrics.flush()
 
 
 def _assign_clusters(points: list, min_cluster_size: int, umap_components: int) -> dict[int, list]:
@@ -104,24 +107,14 @@ def _sample_claim_ids(members: list, representative_id: uuid.UUID) -> list[uuid.
     return ids
 
 
-async def _label_clusters(
-    backend: LlmBackend, model: str, samples: dict[int, list[str]]
-) -> dict[int, str]:
+async def _label_clusters(model: ChatModel, samples: dict[int, list[str]]) -> dict[int, str]:
     populated = {label: claims for label, claims in samples.items() if claims}
     if not populated:
         return {}
 
     order = sorted(populated)
     prompt = build_cluster_labels_prompt([(i, populated[label]) for i, label in enumerate(order)])
-    result = await structured_completion(
-        backend,
-        model,
-        [
-            {"role": "system", "content": prompt["system"]},
-            {"role": "user", "content": prompt["user"]},
-        ],
-        ClusterLabelsOutput,
-    )
+    result = await model.structured(as_messages(prompt), ClusterLabelsOutput)
 
     labels: dict[int, str] = {}
     if result:
@@ -145,7 +138,7 @@ def _fallback_label(claim: str) -> str:
 
 
 async def cluster_corpus(corpus_id: str, session_id: str | None = None) -> None:
-    config = extraction_config(session_id)
+    config = get_config()
     corpus_uuid = uuid.UUID(corpus_id)
 
     points = await scroll_components(corpus_id, "claim")
@@ -171,10 +164,9 @@ async def cluster_corpus(corpus_id: str, session_id: str | None = None) -> None:
         result = await session.execute(select(ClaimModel).where(ClaimModel.id.in_(wanted)))
         text_by_claim = {c.id: c.text for c in result.scalars().all()}
 
-    backend = get_llm_backend(session_id)
+    model = extraction_model(session_id)
     labels = await _label_clusters(
-        backend,
-        config.model,
+        model,
         {
             label: [text_by_claim[cid] for cid in ids if cid in text_by_claim]
             for label, ids in sample_ids.items()

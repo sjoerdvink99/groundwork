@@ -9,7 +9,7 @@ from groundwork.domain.command import (
     UnclearResult,
 )
 from groundwork.domain.search import COMPONENT_KINDS, SearchResultKind
-from groundwork.llm.openai_provider import get_provider
+from groundwork.infrastructure.chat_models import workbench_model
 from groundwork.repositories.embedding import EmbeddingRepository
 from groundwork.repositories.search import SearchRepository
 from groundwork.services.search import component_search
@@ -23,7 +23,7 @@ async def run_command(
     embedding_repo: EmbeddingRepository,
     search_repo: SearchRepository,
 ) -> CommandResult:
-    directive = await interpret(utterance, get_provider())
+    directive = await interpret(utterance, workbench_model())
     if directive.intent == "gather":
         requested: list[SearchResultKind] = [
             kind for kind in COMPONENT_KINDS if kind in {k.value for k in directive.kinds}

@@ -4,6 +4,7 @@ import pytest
 from groundwork.config import settings
 from groundwork.infrastructure import llm_session as store
 from groundwork_shared.enums import LlmProvider, LlmSlot
+from groundwork_shared.llm import LlmEndpoint
 from httpx import AsyncClient
 
 _KEY = "sk-test-abcdefghijklmnop7Yc2"
@@ -20,6 +21,7 @@ def clean_sessions() -> Generator[None, None, None]:
 
 @pytest.fixture
 def secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "llm_provider", LlmProvider.LOCAL)
     monkeypatch.setattr(settings, "worker_internal_secret", _SECRET)
 
 
@@ -28,7 +30,7 @@ def session_id() -> str:
     return store.configure_slot(
         None,
         LlmSlot.EXTRACTION,
-        store.SlotConfig(
+        LlmEndpoint(
             provider=LlmProvider.OPENAI,
             base_url=settings.openai_override_base_url,
             model=settings.openai_override_model,
@@ -89,7 +91,7 @@ async def test_unknown_session_yields_the_env_default(
     body = res.json()
     assert body["provider"] == "local"
     assert body["model"] == settings.openai_model
-    assert body["api_key"] == ""
+    assert body["api_key"] == settings.openai_api_key
 
 
 async def test_internal_route_is_hidden_from_the_schema(test_client: AsyncClient) -> None:

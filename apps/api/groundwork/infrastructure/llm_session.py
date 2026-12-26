@@ -2,11 +2,11 @@ import secrets
 import time
 from dataclasses import dataclass, field
 
-from groundwork_shared.enums import LlmProvider, LlmSlot
+from groundwork_shared.enums import LlmSlot
+from groundwork_shared.llm import LlmEndpoint, configured_endpoint
 
 from groundwork.config import settings
 
-_REDACTED = "<redacted>"
 _HINT_TAIL = 4
 
 
@@ -16,36 +16,21 @@ def key_hint(api_key: str) -> str:
 
 
 @dataclass
-class SlotConfig:
-    provider: LlmProvider
-    base_url: str
-    model: str
-    api_key: str = field(default="", repr=False)
-
-    def __repr__(self) -> str:
-        return (
-            f"SlotConfig(provider={self.provider.value!r}, base_url={self.base_url!r}, "
-            f"model={self.model!r}, api_key={_REDACTED})"
-        )
-
-    def __str__(self) -> str:
-        return self.__repr__()
-
-
-@dataclass
 class LlmSession:
-    slots: dict[LlmSlot, SlotConfig] = field(default_factory=dict)
+    slots: dict[LlmSlot, LlmEndpoint] = field(default_factory=dict)
     expires_at: float = 0.0
 
 
 _sessions: dict[str, LlmSession] = {}
 
 
-def default_slot(slot: LlmSlot) -> SlotConfig:
-    return SlotConfig(
-        provider=LlmProvider.LOCAL,
+def default_slot(slot: LlmSlot) -> LlmEndpoint:
+    return configured_endpoint(
+        provider=settings.llm_provider,
         base_url=settings.openai_base_url,
+        api_key=settings.openai_api_key,
         model=settings.openai_model if slot is LlmSlot.EXTRACTION else settings.agent_model,
+        claude_model=settings.claude_model,
     )
 
 
@@ -58,7 +43,7 @@ def _touch(session: LlmSession, now: float) -> None:
     session.expires_at = now + settings.llm_session_ttl_seconds
 
 
-def configure_slot(session_id: str | None, slot: LlmSlot, config: SlotConfig) -> str:
+def configure_slot(session_id: str | None, slot: LlmSlot, config: LlmEndpoint) -> str:
     now = time.monotonic()
     _sweep(now)
     resolved = _lookup(session_id, now)
@@ -101,7 +86,7 @@ def get_session(session_id: str | None) -> LlmSession | None:
     return resolved[1] if resolved else None
 
 
-def get_slot(session_id: str | None, slot: LlmSlot) -> SlotConfig:
+def get_slot(session_id: str | None, slot: LlmSlot) -> LlmEndpoint:
     session = get_session(session_id)
     if session is None:
         return default_slot(slot)
@@ -115,6 +100,11 @@ def destroy_session(session_id: str | None) -> bool:
     return True
 
 
-def live_session_ids() -> set[str]:
+def live_endpoints() -> set[LlmEndpoint]:
     _sweep(time.monotonic())
-    return set(_sessions)
+    return {endpoint for session in _sessions.values() for endpoint in session.slots.values()}
+
+
+def holds_slot(session_id: str | None, slot: LlmSlot) -> bool:
+    session = get_session(session_id)
+    return session is not None and slot in session.slots

@@ -30,7 +30,7 @@ def segment_document(
 async def _segment_and_mark(run_id: str, document_id: str) -> int:
     await mark_stage(run_id, PipelineStage.SEGMENTING)
     metrics = RunMetrics(run_id)
-    async with metrics.time("stage_ms.segment"):
+    async with metrics.stage("segment"):
         segments = await segment_stored_document(document_id, metrics)
     await metrics.flush()
     return len(segments)

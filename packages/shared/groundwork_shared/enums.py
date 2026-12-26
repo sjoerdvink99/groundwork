@@ -157,6 +157,7 @@ class LlmSlot(StrEnum):
 class LlmProvider(StrEnum):
     LOCAL = "local"
     OPENAI = "openai"
+    CLAUDE = "claude"
 
 
 class TaskQueue(StrEnum):

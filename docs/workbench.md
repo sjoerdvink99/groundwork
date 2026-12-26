@@ -1,6 +1,6 @@
 # Workbench
 
-The workbench has three parts, from left to right.
+The workbench shows Spaces on the left and the Canvas on the right. Sources opens in a window on top.
 
 | Part | Purpose | Code |
 | --- | --- | --- |
@@ -8,10 +8,11 @@ The workbench has three parts, from left to right.
 | Spaces | See the whole corpus on four maps | `features/projection-view` |
 | Canvas | Build and test an argument | `features/workspace` |
 
-Sources and Spaces can be resized and collapsed. The layout is remembered. `components/Workbench.tsx`
-puts the parts together.
+Spaces can be resized and collapsed. The layout is remembered. `components/Workbench.tsx` puts the
+parts together.
 
-Hovering or selecting something in one part highlights it in the others.
+Hovering or selecting something in Spaces or on the Canvas highlights it in the other. Hovering in
+Sources changes nothing behind the window. Clicking a marked passage selects it in Spaces.
 
 ## Shapes and colors
 
@@ -34,12 +35,18 @@ in `lib/evidence.ts`. A claim without evidence says so and does not show zero.
 
 ## Sources
 
+The document count in the navigation bar opens Sources. The project menu opens it too. Documents are
+on the left and the reader is on the right. Uploads and extraction continue when the window is
+closed, and the navigation bar shows the progress. The window is built on `components/Dialog.tsx`,
+which keeps the keyboard inside it and returns the focus when it closes.
+
 Each document shows how many arguments were found and where in the text they are. The reader lists the
 extracted passages and highlights their components. During extraction, a bar shows the current stage
 and opens to show each document.
 
 The extraction focus lets the analyst describe what matters before extracting. The cost line gives a
-low and a high estimate for hosted models.
+low and a high estimate for OpenAI models. With Claude it says that calls count toward the plan. The
+extraction report names every model that answered.
 
 ## Spaces
 

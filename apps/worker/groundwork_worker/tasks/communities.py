@@ -3,6 +3,7 @@ import uuid
 
 import networkx as nx
 from groundwork_shared.enums import PipelineStage
+from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS
 from groundwork_shared.models import (
     ArgumentModel,
     ClaimModel,
@@ -13,13 +14,14 @@ from groundwork_shared.models import (
     WarrantModel,
     WarrantSimilarityModel,
 )
-from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from sqlalchemy import delete, select
 
 from groundwork_worker._db import get_session
 from groundwork_worker.app import celery_app
+from groundwork_worker.config import get_config
 from groundwork_worker.corpus import load_corpus_context
-from groundwork_worker.llm import extraction_config, get_llm_backend, structured_completion
+from groundwork_worker.llm import as_messages, extraction_model
+from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
 from groundwork_worker.prompts.community_summary import build_community_summary_prompt
 from groundwork_worker.prompts.schemas import CommunitySummaryOutput
@@ -28,7 +30,7 @@ from groundwork_worker.prompts.schemas import CommunitySummaryOutput
 @celery_app.task(
     name="groundwork_worker.tasks.communities.build_communities",
     bind=True,
-    autoretry_for=(RateLimitError, APIConnectionError, APITimeoutError, InternalServerError),
+    autoretry_for=RETRYABLE_MODEL_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,
@@ -44,12 +46,15 @@ def build_communities(self, run_id: str, corpus_id: str, session_id: str | None 
 
 async def _build_and_mark(run_id: str, corpus_id: str, session_id: str | None) -> None:
     await mark_stage(run_id, PipelineStage.CLUSTERING, 0.83)
-    await build_corpus_communities(corpus_id, session_id=session_id)
+    metrics = RunMetrics(run_id)
+    async with metrics.stage("communities"):
+        await build_corpus_communities(corpus_id, session_id=session_id)
+    await metrics.flush()
 
 
 async def build_corpus_communities(corpus_id: str, session_id: str | None = None) -> None:
-    config = extraction_config(session_id)
-    backend = get_llm_backend(session_id)
+    config = get_config()
+    model = extraction_model(session_id)
 
     async with get_session() as session:
         corpus_context = await load_corpus_context(session, corpus_id)
@@ -142,15 +147,7 @@ async def build_corpus_communities(corpus_id: str, session_id: str | None = None
                 continue
 
             prompt = build_community_summary_prompt(arg_data, corpus_context)
-            output = await structured_completion(
-                backend,
-                config.model,
-                [
-                    {"role": "system", "content": prompt["system"]},
-                    {"role": "user", "content": prompt["user"]},
-                ],
-                CommunitySummaryOutput,
-            )
+            output = await model.structured(as_messages(prompt), CommunitySummaryOutput)
             if not output:
                 continue
 

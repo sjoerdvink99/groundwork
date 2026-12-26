@@ -84,13 +84,7 @@ export function CanvasSettingsMenu({ buttonClass }: { buttonClass: string }) {
               </span>
             )}
           </div>
-          {status && session && (
-            <ProviderEditor
-              slot="workbench"
-              status={status}
-              defaultOpenaiModel={session.openai_default_model}
-            />
-          )}
+          {status && session && <ProviderEditor slot="workbench" session={session} />}
         </div>
       </Popover>
     </>

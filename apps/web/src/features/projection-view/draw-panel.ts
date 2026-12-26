@@ -52,7 +52,6 @@ interface PanelScene {
   citationHoverComponentId: string | null;
   hoverArgumentId: string | null;
   hoverLitNodeIds: Set<string> | null;
-  hoveredDocumentId: string | null;
   hoveredComponentId: string | null;
   hoveredNodeId: string | null;
   hoveredPhantomId: string | null;
@@ -77,7 +76,6 @@ function nodeStyle(n: ProjectedNode, scene: PanelScene): NodeStyle {
     (scene.hoverLitNodeIds
       ? scene.hoverLitNodeIds.has(n.id)
       : scene.hoverArgumentId !== null && n.argumentId === scene.hoverArgumentId);
-  const isDocHover = scene.hoveredDocumentId !== null && n.documentId === scene.hoveredDocumentId;
 
   if (isCited || isCompHover) {
     return {
@@ -120,15 +118,6 @@ function nodeStyle(n: ProjectedNode, scene: PanelScene): NodeStyle {
       opacity: 0.95,
       stroke: "rgba(0,0,0,0.22)",
       strokeWidth: 1.5,
-      emphasis: true,
-    };
-  }
-  if (isDocHover) {
-    return {
-      r: NODE_R + 0.5,
-      opacity: 0.85,
-      stroke: "rgba(0,0,0,0.1)",
-      strokeWidth: 1,
       emphasis: true,
     };
   }

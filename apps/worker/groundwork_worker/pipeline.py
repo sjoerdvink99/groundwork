@@ -40,22 +40,22 @@ async def run_document_stages(
     counter = metrics or RunMetrics(run_id)
 
     progress.start("parse", 1)
-    async with counter.time("stage_ms.parse"):
+    async with counter.stage("parse"):
         parsed = await parse_stored_document(document_id, counter)
     progress.finish(f"{len(parsed.blocks)} blocks")
 
     progress.start("segment", 1)
-    async with counter.time("stage_ms.segment"):
+    async with counter.stage("segment"):
         segments = await segment_stored_document(document_id, counter)
     progress.finish(f"{len(segments)} segments")
 
-    async with counter.time("stage_ms.extract"):
+    async with counter.stage("extract"):
         argument_ids = await extract_document(
             corpus_id, document_id, reporter=progress, metrics=counter
         )
-    async with counter.time("stage_ms.verify"):
+    async with counter.stage("verify"):
         await verify_document(argument_ids, corpus_id=corpus_id, reporter=progress, metrics=counter)
-    async with counter.time("stage_ms.ground"):
+    async with counter.stage("ground"):
         await ground_document(argument_ids, corpus_id=corpus_id, reporter=progress, metrics=counter)
 
     progress.start("embed", 1)
@@ -75,13 +75,16 @@ async def run_corpus_stages(
     progress = reporter or SilentReporter()
     counter = metrics or RunMetrics(run_id)
 
-    async with counter.time("stage_ms.corefer"):
+    async with counter.stage("corefer"):
         await corefer_corpus(corpus_id, progress, metrics=counter)
         await resolve_backings(corpus_id, counter)
     await _run_stage(progress, "similarities", compute_similarities, corpus_id)
-    await _run_stage(progress, "cluster", cluster_corpus, corpus_id)
-    await relate_corpus(corpus_id, progress)
-    await _run_stage(progress, "communities", build_corpus_communities, corpus_id)
+    async with counter.stage("cluster"):
+        await _run_stage(progress, "cluster", cluster_corpus, corpus_id)
+    async with counter.stage("relate"):
+        await relate_corpus(corpus_id, progress)
+    async with counter.stage("communities"):
+        await _run_stage(progress, "communities", build_corpus_communities, corpus_id)
     await _run_stage(progress, "temporal", resolve_corpus, corpus_id)
     await _run_stage(progress, "project", project_corpus_spaces, corpus_id)
     await counter.flush()

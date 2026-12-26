@@ -100,5 +100,17 @@ export function buildReport(metrics: RunMetrics): ReportLine[] {
     lines.push({ label: "Boilerplate skipped", value: `${skipped} blocks` });
   }
 
+  const answers = Object.entries(metrics.models ?? {}).sort(([, a], [, b]) => b - a);
+  const [main, ...others] = answers;
+  if (main) {
+    lines.push({
+      label: "Model",
+      value: main[0],
+      hint: others.length
+        ? others.map(([name, count]) => `${count} answers by ${name}`).join(" · ")
+        : undefined,
+    });
+  }
+
   return lines;
 }

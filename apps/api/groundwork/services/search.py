@@ -3,7 +3,7 @@ from uuid import UUID
 
 from groundwork.config import settings
 from groundwork.domain.search import ComponentHit, SearchResponse, SearchResultKind
-from groundwork.infrastructure.openai import get_openai_client
+from groundwork.infrastructure.embeddings import embed_texts
 from groundwork.repositories.embedding import EmbeddingRepository
 from groundwork.repositories.search import SearchRepository
 
@@ -27,9 +27,8 @@ _RRF_K = 60
 
 
 async def _embed_query(query: str) -> list[float]:
-    client = get_openai_client()
-    emb = await client.embeddings.create(model=settings.openai_embedding_model, input=query)
-    return emb.data[0].embedding
+    [vector] = await embed_texts([query])
+    return vector
 
 
 def _fuse(ranked_lists: list[list[ComponentHit]], limit: int) -> list[ComponentHit]:

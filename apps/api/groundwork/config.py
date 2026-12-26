@@ -1,3 +1,6 @@
+from typing import Literal
+
+from groundwork_shared.enums import LlmProvider
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -16,6 +19,9 @@ class Settings(BaseSettings):
     minio_secret_key: str = "minioadmin"
     minio_bucket: str = "groundwork"
     minio_secure: bool = False
+
+    llm_provider: LlmProvider | Literal[""] = ""
+    claude_model: str = "claude-sonnet-5-6"
 
     openai_api_key: str = "ollama"
     openai_base_url: str = "http://localhost:11434/v1"

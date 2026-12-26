@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from groundwork_shared.llm import MODEL_ERRORS, describe_failure
 
 from groundwork.config import settings
 from groundwork.deps import bind_llm_session
@@ -12,7 +13,6 @@ from groundwork.infrastructure.minio import ensure_bucket
 from groundwork.infrastructure.observability import trace_model_calls
 from groundwork.infrastructure.qdrant import close_qdrant_client, ensure_collections
 from groundwork.infrastructure.redis import close_redis_pool
-from groundwork.llm.errors import MODEL_ERRORS, describe_failure
 from groundwork.routes import (
     agent,
     arguments,

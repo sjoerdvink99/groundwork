@@ -30,12 +30,23 @@ function describe(estimate: ExtractionEstimate, provider: LlmProvider, model: st
     </>
   );
 
+  if (provider === "claude") {
+    return {
+      headline: "Your Claude plan",
+      detail: (
+        <>
+          Needs {workload} for {documents}. They count toward your plan limits.
+        </>
+      ),
+    };
+  }
+
   if (provider === "local") {
     return {
       headline: "No API cost",
       detail: (
         <>
-          Runs on your own hardware — {workload} across {documents}.
+          Runs on your own hardware. Needs {workload} for {documents}.
         </>
       ),
     };
@@ -60,7 +71,7 @@ function describe(estimate: ExtractionEstimate, provider: LlmProvider, model: st
     headline: `${formatCost(range.low)} – ${formatCost(range.high)}`,
     detail: (
       <>
-        Rough range for {documents} on <span className="font-mono">{model}</span> — {workload}.
+        Rough range for {documents} on <span className="font-mono">{model}</span>, with {workload}.
         Actual cost depends on how many segments carry arguments.
       </>
     ),

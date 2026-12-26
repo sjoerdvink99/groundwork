@@ -2,7 +2,6 @@ import uuid
 from dataclasses import dataclass
 
 from groundwork.config import settings
-from groundwork.infrastructure.llm_session import SlotConfig
 from groundwork.services.estimate import (
     AVG_SEGMENT_TOKENS,
     CHARS_PER_TOKEN,
@@ -13,6 +12,7 @@ from groundwork.services.estimate import (
     estimate_extraction,
 )
 from groundwork_shared.enums import LlmProvider
+from groundwork_shared.llm import LlmEndpoint
 
 
 @dataclass
@@ -28,14 +28,14 @@ class _Repo:
         return self._docs
 
 
-def _local() -> SlotConfig:
-    return SlotConfig(
+def _local() -> LlmEndpoint:
+    return LlmEndpoint(
         provider=LlmProvider.LOCAL, base_url="http://localhost:11434/v1", model="llama3.1:8b"
     )
 
 
-def _openai(model: str = "gpt-4o-mini") -> SlotConfig:
-    return SlotConfig(
+def _openai(model: str = "gpt-4o-mini") -> LlmEndpoint:
+    return LlmEndpoint(
         provider=LlmProvider.OPENAI,
         base_url=settings.openai_override_base_url,
         model=model,

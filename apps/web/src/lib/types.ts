@@ -209,6 +209,7 @@ export interface RunMetrics {
   claims?: Record<string, number>;
   backings?: Record<string, number>;
   llm?: Record<string, number>;
+  models?: Record<string, number>;
   stage_ms?: Record<string, number>;
 }
 
@@ -650,5 +651,6 @@ export type AgentSSEEvent =
   | { type: "citation_map"; data: CitationMapPayload }
   | { type: "operation.result"; data: OperationResultEventData }
   | { type: "message.delta"; data: MessageDeltaPayload }
+  | { type: "message.reset"; data: Record<string, never> }
   | { type: "error"; data: { message: string } }
   | { type: "agent.done"; data: AgentDonePayload };

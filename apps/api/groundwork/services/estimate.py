@@ -2,10 +2,10 @@ import uuid
 from dataclasses import dataclass
 
 from groundwork_shared.enums import LlmProvider
+from groundwork_shared.llm import LlmEndpoint
 
 from groundwork.config import settings
 from groundwork.domain.estimate import CostRange, ExtractionEstimate
-from groundwork.infrastructure.llm_session import SlotConfig
 from groundwork.repositories.document import DocumentRepository
 
 CHARS_PER_TOKEN = 4
@@ -128,7 +128,7 @@ def _cost(workload: Workload, model: str) -> float | None:
 
 
 async def estimate_extraction(
-    corpus_id: uuid.UUID, config: SlotConfig, repo: DocumentRepository
+    corpus_id: uuid.UUID, config: LlmEndpoint, repo: DocumentRepository
 ) -> ExtractionEstimate:
     documents = await repo.list_by_corpus(corpus_id)
     char_count = sum(d.char_count for d in documents)
@@ -137,9 +137,9 @@ async def estimate_extraction(
 
     low = _workload(segments, YIELD_LOW)
     high = _workload(segments, YIELD_HIGH)
-    is_local = config.provider is LlmProvider.LOCAL
-    cost_low = None if is_local else _cost(low, config.model)
-    cost_high = None if is_local else _cost(high, config.model)
+    metered = config.provider is LlmProvider.OPENAI
+    cost_low = _cost(low, config.model) if metered else None
+    cost_high = _cost(high, config.model) if metered else None
 
     costs = {
         model: CostRange(low=_cost(low, model) or 0.0, high=_cost(high, model) or 0.0)
@@ -149,7 +149,7 @@ async def estimate_extraction(
     return ExtractionEstimate(
         provider=config.provider,
         model=config.model,
-        priced=is_local or config.model in PRICES,
+        priced=not metered or config.model in PRICES,
         document_count=len(documents),
         unmeasured_documents=unmeasured,
         char_count=char_count,

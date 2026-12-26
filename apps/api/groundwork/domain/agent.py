@@ -55,6 +55,10 @@ class MessageDeltaEvent(BaseModel):
     delta: str
 
 
+class MessageResetEvent(BaseModel):
+    pass
+
+
 class ErrorEvent(BaseModel):
     message: str
 
@@ -69,6 +73,7 @@ AgentEvent = (
     | CitationMapEvent
     | OperationResultEvent
     | MessageDeltaEvent
+    | MessageResetEvent
     | ErrorEvent
     | AgentDoneEvent
 )
@@ -79,6 +84,7 @@ EVENT_NAMES: dict[type[AgentEvent], str] = {
     CitationMapEvent: "citation_map",
     OperationResultEvent: "operation.result",
     MessageDeltaEvent: "message.delta",
+    MessageResetEvent: "message.reset",
     ErrorEvent: "error",
     AgentDoneEvent: "agent.done",
 }

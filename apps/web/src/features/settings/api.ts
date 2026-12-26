@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BASE, fetchJson } from "@/lib/fetch";
 
 export type LlmSlot = "extraction" | "workbench";
-export type LlmProvider = "local" | "openai";
+export type LlmProvider = "claude" | "local" | "openai";
 
 export interface SlotStatus {
   provider: LlmProvider;
@@ -12,14 +12,16 @@ export interface SlotStatus {
   configured: boolean;
 }
 
-interface LlmSessionStatus {
+export interface LlmSessionStatus {
   extraction: SlotStatus;
   workbench: SlotStatus;
   openai_default_model: string;
+  claude_default_model: string;
+  claude_available: boolean;
   expires_in_seconds: number | null;
 }
 
-interface SlotRequest {
+export interface SlotRequest {
   provider: LlmProvider;
   base_url?: string;
   model?: string;

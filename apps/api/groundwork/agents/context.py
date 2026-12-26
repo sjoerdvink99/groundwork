@@ -2,10 +2,10 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from groundwork_shared.enums import OperationType, UseCase
+from groundwork_shared.llm import ChatModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from groundwork.agents.reporting import Reporter
-from groundwork.llm.provider import LLMProvider
 from groundwork.repositories.embedding import EmbeddingRepository
 
 
@@ -26,7 +26,7 @@ class OperationContext:
     corpus_id: UUID
     session: AsyncSession
     embedding_repo: EmbeddingRepository
-    provider: LLMProvider
+    model: ChatModel
     reporter: Reporter
     selected_argument_ids: list[UUID] = field(default_factory=list)
     authored_claims: list[AuthoredClaimInput] = field(default_factory=list)

@@ -16,6 +16,7 @@ def get_celery_app() -> Celery:
             broker=settings.celery_broker_url,
             backend=settings.celery_result_backend,
         )
+        _celery_app.conf.task_default_queue = str(TaskQueue.DEFAULT)
     return _celery_app
 
 

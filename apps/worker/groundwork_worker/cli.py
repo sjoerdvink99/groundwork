@@ -10,7 +10,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from groundwork_shared.entities import CorpusContext
-from groundwork_shared.enums import UseCase
+from groundwork_shared.enums import LlmProvider, UseCase
+from groundwork_shared.llm import MODEL_ERRORS, describe_failure
 from groundwork_shared.models import (
     ArgumentModel,
     ClaimModel,
@@ -22,16 +23,18 @@ from groundwork_shared.models import (
     TopicClusterModel,
     WarrantModel,
 )
+from openai import OpenAIError
 from sqlalchemy import func, select
 
 from groundwork_worker._db import get_session
 from groundwork_worker._qdrant import ensure_collections
 from groundwork_worker._storage import MINIO_BUCKET, ensure_bucket, get_s3_client
 from groundwork_worker.config import get_config
+from groundwork_worker.credentials import env_endpoint
 from groundwork_worker.llm import (
     embed_texts,
+    extraction_model,
     get_embedding_client,
-    get_llm_backend,
 )
 from groundwork_worker.metrics import format_report
 from groundwork_worker.pipeline import run_corpus_stages, run_document_stages
@@ -110,7 +113,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description=(
             "Run the full Groundwork extraction pipeline on a directory of documents, "
             "without the API or Celery. Requires PostgreSQL, Qdrant, MinIO (make infra) "
-            "and an LLM endpoint configured via environment variables. Redis is used only "
+            "and a model configured in .env (Claude, a local endpoint, or OpenAI). Redis is used only "
             "for live progress and is optional here — the run completes without it."
         ),
     )
@@ -261,35 +264,30 @@ async def _run_metrics(run_id: str) -> dict:
         return result.scalar_one_or_none() or {}
 
 
-async def _served_models(backend) -> str:
+async def _served_models() -> str:
     try:
-        listing = await backend.client.models.list()
-        names = sorted(model.id for model in listing.data)
-    except Exception:
+        listing = await get_embedding_client().models.list()
+    except OpenAIError:
         return ""
-    return "\n".join(f"  {name}" for name in names)
+    return "\n".join(f"  {name}" for name in sorted(model.id for model in listing.data))
 
 
 async def _check_models() -> None:
     config = get_config()
-    backend = get_llm_backend()
-    endpoint = os.getenv("OPENAI_BASE_URL") or "the OpenAI API"
+    endpoint = env_endpoint()
     try:
-        await backend.client.chat.completions.create(
-            model=config.model,
-            messages=[{"role": "user", "content": "ok"}],
-            max_tokens=1,
-        )
-    except Exception as exc:
-        available = await _served_models(backend)
-        served = f"\n\n{endpoint} serves:\n{available}" if available else ""
+        await extraction_model().verify()
+    except MODEL_ERRORS as exc:
+        if endpoint.provider is LlmProvider.CLAUDE:
+            sys.exit(f"Claude model '{endpoint.model}' is unusable: {describe_failure(exc)}")
+        address = endpoint.base_url or "the OpenAI API"
+        available = await _served_models()
+        served = f"\n\n{address} serves:\n{available}" if available else ""
         sys.exit(
-            f"Chat model '{config.model}' is unusable: {exc}{served}\n\n"
-            f"OPENAI_MODEL and OPENAI_REASONING_MODEL in .env must name one of these. "
-            f"Check what the pipeline actually reads with:\n"
-            f"  uv run --env-file .env python -c "
-            f"\"import os; print(os.getenv('OPENAI_MODEL'))\""
+            f"Chat model '{endpoint.model}' is unusable: {exc}{served}\n\n"
+            "OPENAI_MODEL and OPENAI_REASONING_MODEL in .env must name one of these."
         )
+    print(f"Extraction model: {endpoint.model} ({endpoint.provider})")
 
     expected = int(os.getenv("QDRANT_EMBEDDING_DIM", "768"))
     try:

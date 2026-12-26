@@ -4,7 +4,6 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from groundwork.config import settings
 from groundwork.domain.substrate import (
     LocateKind,
     LocateNeighbor,
@@ -13,7 +12,7 @@ from groundwork.domain.substrate import (
     LocateResponse,
     SpaceId,
 )
-from groundwork.infrastructure.openai import get_openai_client
+from groundwork.infrastructure.embeddings import embed_texts
 from groundwork.repositories.embedding import EmbeddingRepository
 from groundwork.repositories.substrate import ComponentPoint, SubstrateRepository
 
@@ -105,12 +104,7 @@ class SubstrateService:
         if not items:
             return LocateResponse(placements=[])
 
-        client = get_openai_client()
-        response = await client.embeddings.create(
-            model=settings.openai_embedding_model,
-            input=[i.text for i in items],
-        )
-        vectors = [e.embedding for e in response.data]
+        vectors = await embed_texts([i.text for i in items])
 
         placements: list[LocatePlacement] = []
         for item, vector in zip(items, vectors):

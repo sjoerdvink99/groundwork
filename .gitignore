@@ -79,7 +79,10 @@ eval/data/results/
 data/*/
 
 example.md
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/extract-corpus
 # Corpora: the graph dump is tracked, derived stores and transfer bundles are not
 # corpora.toml is a local batch manifest; corpora.example.toml is the tracked template
 corpora.toml

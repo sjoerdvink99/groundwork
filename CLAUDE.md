@@ -67,6 +67,7 @@ groundwork/
 ├── apps/worker/       Celery worker (Python 3.12, uv)
 ├── apps/web/          React 19 frontend (TypeScript, bun)
 ├── packages/shared/   Shared Python domain models + the grammar spec
+├── .agents/skills/    `extract-corpus`, shared by Claude (via `.claude/skills` link) and Codex
 ├── deployment/        Docker Compose + Dockerfiles
 ├── data/              Real evaluation corpora, one folder per use case (gitignored)
 ├── corpora/           `graphs.dump` — every extracted graph, tracked in git
@@ -150,11 +151,20 @@ deployment. Details in `deployment/README.md`.
 - **Database**: PostgreSQL 16 (all data including argument graph via relational tables)
 - **Vectors**: Qdrant (one `groundwork_components` collection, every Toulmin kind, keyword index on `component_type`) · **Queue**: Celery + Redis ·
   **Storage**: MinIO
-- **LLM**: Llama 3.1 8B via Ollama (default, `OPENAI_BASE_URL=http://localhost:11434/v1`) +
-  nomic-embed-text (768 dim). OpenAI API via `OPENAI_BASE_URL=` (empty) + `OPENAI_API_KEY`.
-- **Runtime provider selection**: two independent slots — **`extraction`** (Sources panel header)
-  drives the pipeline, **`workbench`** (canvas controls) drives agent ops; each is `local`
-  (endpoint + model) or `openai` (API key + model, blank model = `openai_override_model`).
+- **LLM**: `LLM_PROVIDER` picks the default chat provider: `claude` (local Claude Code login,
+  `CLAUDE_MODEL`), `local` (Ollama, Llama 3.1 8B) or `openai`; empty follows `OPENAI_BASE_URL`.
+  Embeddings are always nomic-embed-text (768 dim) on `OPENAI_BASE_URL`.
+- **One model interface**: `groundwork_shared/llm` holds the `ChatModel` protocol (`complete`,
+  `stream_text`, `structured`, `verify`) with `OpenAIChatModel` and `ClaudeChatModel`, plus the
+  `ModelPool`, retry policies and error messages. Neither app calls a chat model any other way.
+  `ClaudeChatModel` runs the `claude` program isolated (no tools, settings, MCP or session) and strips
+  `ANTHROPIC_*`/`CLAUDE*` from its environment, so an API key is never billed by accident. A plan is
+  for its owner only; the Docker images have no `claude`, so the option hides there.
+- **Which model answered is recorded**: `record_answer`/`count_answers` feed `RunMetrics.stage`, which
+  writes `models.<name>` into the run metrics and the extraction report.
+- **Runtime provider selection**: two independent slots — **`extraction`** (Sources window header)
+  drives the pipeline, **`workbench`** (canvas controls) drives agent ops; each is `claude` (model),
+  `local` (endpoint + model) or `openai` (API key + model, blank model = `openai_override_model`).
   `PUT/DELETE /llm-session/{slot}`. Either slot swaps to the other provider and back at any time,
   with no restart: re-`PUT`ting an `openai` slot with a blank key keeps the held key (model-only
   change), while going through `local` drops it. Held in API process
@@ -192,7 +202,7 @@ deployment. Details in `deployment/README.md`.
   CLI's `ConsoleReporter` and `RedisReporter`, which publishes the *same* per-item detail
   (`stage_started`/`advanced`/`finished`, with `document_id` so parallel documents stay
   attributable) to `pipeline:{run_id}:progress`, relayed by `GET /pipeline/{run_id}/stream` as SSE.
-  `mark_stage` is the only writer of `runs.stage`/`progress`. The Sources panel's
+  `mark_stage` is the only writer of `runs.stage`/`progress`. The Sources window's
   `PipelineProgress` strip shows one bar and expands to the CLI's detail.
   `docs/ingestion-pipeline.md` §Live progress.
 
@@ -240,7 +250,7 @@ on it**, and new features must be expressible as one of its operations or be cut
 persona and an async function `OperationContext -> OperationOutcome`. `runtime.run_turn` is generic,
 streams steps through a `Reporter` while the operation runs, and cancels the work when the stream
 closes. Events are `reasoning`, `progress`, `citation_map`, `operation.result`, `message.delta`,
-`error`, `agent.done`. Adding an operation never touches the runtime.
+`message.reset`, `error`, `agent.done`. Adding an operation never touches the runtime.
 
 **Operation-only, no chat surface.** `AgentRequest.operation` is required; the runtime runs a
 deterministic backend over the exact selection, then streams an LLM narration (SSE) into a
@@ -278,10 +288,15 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
 - **`WorkspaceCanvas.tsx` only composes hooks** (`useCanvasNodes`, `useCanvasSelection`,
   `useNodeMenus`, `useConnections`, …). Put new behavior in a hook, not in the component. Agent
   requests are built in `requests.ts`.
-- Sources and Spaces collapse and resize (`ui-store.panels`). `SpacesHeader` holds the lens chip with
+- **Sources is a window**, not a panel: `features/sources/SourcesControl` in the navbar (document count,
+  extraction progress) and the project menu open `SourcesDialog` (`ui-store.sourcesOpen`, not
+  persisted). Uploads live in `useDocumentUploads`, outside the dialog, so closing it loses nothing.
+  Nothing in the window writes hover state, because the views it would light up are behind it; clicking
+  a mark still selects. Every modal uses `components/Dialog.tsx` (inert page, focus return, topmost-only Escape).
+- Spaces collapses and resizes (`ui-store.spacesPanel`). `SpacesHeader` holds the lens chip with
   its counts once; panel headers carry only a title and a composition pill.
 - Pills are placed `PILL_ROW_STEP` apart (`layout.ts`), which is taller than any pill at any zoom.
-- Layout: Sources (reader) | Workspace (command-bar strip above a React Flow canvas with
+- Layout: Workspace (command-bar strip above a React Flow canvas with
   floating overlays: claim status cluster, controls (add-node menu, zoom, tidy, balance,
   export, settings — the gear holds zoom detail + the workbench model, keeping the strip to
   actions) + edge legend, minimap; the
@@ -401,6 +416,13 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
   item is asked again once, and an item still unjudged is left out of the tally and reported.
   `MODEL_ERRORS` become an `error` event or a 502 with `describe_failure`; returning neutral stances told the analyst "No
   bearing evidence" when nothing had been judged.
+- **The API's Celery app must set `task_default_queue`.** The worker's setting does not reach the
+  producer; without it `run_pipeline` lands on `celery` and the run stays `queued` forever.
+- **Claude can restart an answer midway.** A safeguard stop (`model_refusal_fallback`, seen on
+  Immunology text) makes Claude Code answer again on an older model. `stream_text` yields
+  `StreamRestart` and the card drops the withdrawn text; without it both answers were joined.
+- **An extraction never falls back to another model silently.** A lost session raises
+  `SessionModelUnavailableError`; it used to run on the default model instead of the chosen one.
 - **Commit before dispatch, delete rows before objects.** Routes use `DbSession`
   (`scope="function"`), so the transaction commits before the response is sent, and the pipeline
   route commits its run before `send_task`. Deletes go through SQL `DELETE` so Postgres cascades
@@ -412,14 +434,14 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
   applies them to ORM objects and commits once. Writing to a shared `AsyncSession` from concurrent
   tasks corrupts it.
 - Local-model structured output needs the **required-but-nullable** JSON schema
-  (`_grammar_schema` in worker `llm.py`); plain optional schemas make small models return `{}`.
+  (`strict_schema` in `groundwork_shared/llm`); plain optional schemas make small models return `{}`.
   Never pass schemas via `extra_body={"format": …}` — Ollama's `/v1` ignores it. The extraction
   schema is now `{passage_kind, arguments[], temporal_scope}`: the required enum forces the model to
   commit instead of satisfying the grammar with an empty list, and it doubles as the measured yield.
 - **Which provider is active is never an env question.** `OPENAI_BASE_URL` says what the server was
-  started with; the analyst's slot says what to use *now*. `structured_completion` branches on
-  `LlmBackend.provider`, `sampling_params` branches on the model name, and the worker's credential
-  cache is TTL-bounded (30 s) and its clients keyed by `(base_url, api_key)` — a session id outlives
+  started with; the analyst's slot says what to use *now*. `build_model` branches on
+  `LlmEndpoint.provider`, temperature is dropped by model name, and the worker's credential
+  cache is TTL-bounded (30 s) and its models keyed by `LlmEndpoint` — a session id outlives
   a reconfigure, so anything keyed by session alone pins the worker to the first provider it saw.
 - SQLAlchemy: never `async with session.begin()` after a prior `execute` on the same session —
   autobegin makes the nested `begin()` raise `InvalidRequestError`.

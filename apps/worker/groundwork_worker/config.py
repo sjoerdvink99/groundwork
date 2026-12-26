@@ -6,6 +6,7 @@ from pydantic import BaseModel
 class PipelineConfig(BaseModel):
     model: str = "llama3.1:8b"
     reasoning_model: str = "llama3.1:8b"
+    claude_model: str = "claude-sonnet-5-6"
     embedding_model: str = "nomic-embed-text"
     warrant_similarity_threshold: float = 0.75
     relate_similarity_threshold: float = 0.8
@@ -28,6 +29,7 @@ class PipelineConfig(BaseModel):
         return cls(
             model=os.getenv("OPENAI_MODEL", "llama3.1:8b"),
             reasoning_model=os.getenv("OPENAI_REASONING_MODEL", "llama3.1:8b"),
+            claude_model=os.getenv("CLAUDE_MODEL", "claude-sonnet-5-6"),
             embedding_model=os.getenv("OPENAI_EMBEDDING_MODEL", "nomic-embed-text"),
             warrant_similarity_threshold=float(os.getenv("WARRANT_SIMILARITY_THRESHOLD", "0.75")),
             relate_similarity_threshold=float(os.getenv("RELATE_SIMILARITY_THRESHOLD", "0.8")),

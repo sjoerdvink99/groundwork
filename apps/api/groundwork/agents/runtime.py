@@ -1,6 +1,9 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
+
+from groundwork_shared.llm import StreamRestart, describe_failure
 
 from groundwork.agents.context import AgentTurn, OperationContext
 from groundwork.agents.handles import HandleTable
@@ -15,11 +18,11 @@ from groundwork.domain.agent import (
     CitationMapEvent,
     ErrorEvent,
     MessageDeltaEvent,
+    MessageResetEvent,
     OperationResultEvent,
     ProgressEvent,
     ReasoningEvent,
 )
-from groundwork.llm.errors import describe_failure
 
 logger = logging.getLogger(__name__)
 
@@ -57,11 +60,14 @@ async def _narrate(
         ctx.hint,
         outcome,
     )
-    tokens = await ctx.provider.stream_text(
-        messages, temperature=settings.agent_synthesis_temperature
-    )
-    async for token in tokens:
-        yield MessageDeltaEvent(delta=token)
+    narration = ctx.model.stream_text(messages, temperature=settings.agent_synthesis_temperature)
+    async with aclosing(narration) as pieces:
+        async for piece in pieces:
+            if isinstance(piece, StreamRestart):
+                yield MessageResetEvent()
+                yield ReasoningEvent(text=piece.reason)
+            else:
+                yield MessageDeltaEvent(delta=piece)
 
 
 async def _run(

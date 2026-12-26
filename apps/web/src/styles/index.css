@@ -299,7 +299,6 @@ body {
 }
 
 .gw-passage:hover,
-.gw-passage[data-active="true"],
-.gw-passage[data-hovered="true"] {
+.gw-passage[data-active="true"] {
   border-left-color: color-mix(in oklch, var(--color-primary) 45%, transparent);
 }

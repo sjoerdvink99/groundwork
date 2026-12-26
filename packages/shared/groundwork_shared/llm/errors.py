@@ -3,6 +3,7 @@ from openai import (
     APIStatusError,
     APITimeoutError,
     AuthenticationError,
+    InternalServerError,
     NotFoundError,
     OpenAIError,
     PermissionDeniedError,
@@ -10,11 +11,34 @@ from openai import (
 )
 
 
-class ModelReplyError(RuntimeError):
+class ModelError(RuntimeError):
     pass
 
 
-MODEL_ERRORS = (OpenAIError, ModelReplyError)
+class ModelReplyError(ModelError):
+    pass
+
+
+class ModelTimeoutError(ModelError):
+    pass
+
+
+class ModelUnavailableError(ModelError):
+    pass
+
+
+MODEL_ERRORS = (OpenAIError, ModelError)
+
+RETRYABLE_MODEL_ERRORS = (
+    RateLimitError,
+    APIConnectionError,
+    APITimeoutError,
+    InternalServerError,
+    ModelTimeoutError,
+    ModelUnavailableError,
+)
+
+TIMEOUT_ERRORS = (APITimeoutError, ModelTimeoutError)
 
 _UNEXPECTED = "Something went wrong while running this operation."
 
@@ -39,5 +63,8 @@ _MESSAGES: tuple[tuple[type[Exception], str], ...] = (
 )
 
 
-def describe_failure(exc: Exception) -> str:
-    return next((message for kind, message in _MESSAGES if isinstance(exc, kind)), _UNEXPECTED)
+def describe_failure(exc: BaseException) -> str:
+    for kind, message in _MESSAGES:
+        if isinstance(exc, kind):
+            return message
+    return str(exc) if isinstance(exc, ModelError) else _UNEXPECTED

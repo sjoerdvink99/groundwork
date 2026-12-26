@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { BookOpen, FileText, GitBranch, Moon, Star, SunMedium } from "lucide-react";
+import { BookOpen, GitBranch, Moon, Star, SunMedium } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { CorpusActionsMenu } from "@/features/corpus/CorpusActionsMenu";
 import { ProjectSwitcher } from "@/features/corpus/ProjectSwitcher";
 import { useCorpus } from "@/features/corpus/api";
 import { SearchBar } from "@/features/search/SearchBar";
+import { SourcesControl } from "@/features/sources/SourcesControl";
 import {
   applyTheme,
   getPreferredTheme,
@@ -64,11 +65,17 @@ export function TopNav({ corpusId, onOpenDocs }: Props) {
       <div className="flex min-w-0 shrink-0 items-center gap-3">
         <ProjectSwitcher corpusId={corpusId} corpusName={corpus?.name ?? null} />
         {corpus && (
-          <div className="hidden items-center gap-3 text-[11px] text-muted-foreground sm:flex">
-            <span className="inline-flex items-center gap-1">
-              <FileText size={11} className="shrink-0 text-muted-foreground/60" />
-              <span className="tabular-nums">{corpus.document_count}</span>
-            </span>
+          <SourcesControl
+            key={corpus.id}
+            corpusId={corpus.id}
+            documentCount={corpus.document_count}
+          />
+        )}
+        {corpus && (
+          <div
+            title="Extracted arguments"
+            className="hidden items-center gap-3 text-[11px] text-muted-foreground sm:flex"
+          >
             <span className="inline-flex items-center gap-1">
               <GitBranch size={11} className="shrink-0 text-muted-foreground/60" />
               <span className="tabular-nums">{corpus.argument_count}</span>

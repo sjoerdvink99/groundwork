@@ -4,22 +4,20 @@ from dataclasses import dataclass
 
 from groundwork_shared.entities import CorpusContext
 from groundwork_shared.enums import PipelineStage, RebuttalAddressed, ValidationStatus
+from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS, ChatModel
 from groundwork_shared.models import ArgumentModel, QualifierModel, WarrantModel
-from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from groundwork_worker._db import get_session
 from groundwork_worker.app import celery_app
-from groundwork_worker.config import PipelineConfig
+from groundwork_worker.config import get_config
 from groundwork_worker.corpus import load_corpus_context
 from groundwork_worker.dates import year_end
 from groundwork_worker.llm import (
-    LlmBackend,
-    extraction_config,
+    as_messages,
+    extraction_model,
     gather_bounded,
-    get_llm_backend,
-    structured_completion,
 )
 from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
@@ -39,7 +37,7 @@ class _Judgement:
 @celery_app.task(
     name="groundwork_worker.tasks.verify.verify_warrants",
     bind=True,
-    autoretry_for=(RateLimitError, APIConnectionError, APITimeoutError, InternalServerError),
+    autoretry_for=RETRYABLE_MODEL_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,
@@ -67,7 +65,7 @@ async def _verify_and_mark(
 ) -> None:
     await mark_stage(run_id, PipelineStage.VERIFYING)
     metrics = RunMetrics(run_id)
-    async with metrics.time("stage_ms.verify"):
+    async with metrics.stage("verify"):
         await verify_document(
             argument_ids,
             corpus_id=corpus_id,
@@ -141,8 +139,7 @@ def _apply_critical_questions(
 
 
 async def _judge(
-    backend: LlmBackend,
-    config: PipelineConfig,
+    model: ChatModel,
     context: CorpusContext | None,
     claim: str,
     grounds: list[str],
@@ -151,15 +148,7 @@ async def _judge(
     metrics: RunMetrics,
 ) -> _Judgement:
     prompt = build_verification_prompt(claim, grounds, warrant_text, context)
-    verification = await structured_completion(
-        backend,
-        config.model,
-        [
-            {"role": "system", "content": prompt["system"]},
-            {"role": "user", "content": prompt["user"]},
-        ],
-        WarrantVerificationOutput,
-    )
+    verification = await model.structured(as_messages(prompt), WarrantVerificationOutput)
     metrics.count("llm.verify_calls", 1)
     if verification is None:
         metrics.count("llm.verify_failures", 1)
@@ -168,15 +157,7 @@ async def _judge(
         return _Judgement(warrant_id, verification, None)
 
     questions_prompt = build_critical_questions_prompt(claim, grounds, warrant_text, context)
-    questions = await structured_completion(
-        backend,
-        config.model,
-        [
-            {"role": "system", "content": questions_prompt["system"]},
-            {"role": "user", "content": questions_prompt["user"]},
-        ],
-        CriticalQuestionsOutput,
-    )
+    questions = await model.structured(as_messages(questions_prompt), CriticalQuestionsOutput)
     metrics.count("llm.critical_question_calls", 1)
     return _Judgement(warrant_id, verification, questions)
 
@@ -188,8 +169,8 @@ async def verify_document(
     session_id: str | None = None,
     metrics: RunMetrics | None = None,
 ) -> None:
-    backend = get_llm_backend(session_id)
-    config = extraction_config(session_id)
+    model = extraction_model(session_id)
+    config = get_config()
     progress = reporter or SilentReporter()
     counter = metrics or RunMetrics(None)
     uuids = [uuid.UUID(argument_id) for argument_id in argument_ids]
@@ -222,8 +203,7 @@ async def verify_document(
             tasks,
             config.verify_concurrency,
             lambda pair: _judge(
-                backend,
-                config,
+                model,
                 context,
                 pair[0].claims[0].text,
                 [item.text for item in pair[0].grounds],

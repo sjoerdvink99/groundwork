@@ -49,7 +49,8 @@ The original files of the examples are not in this repository. Only a new extrac
 
 ## Use your own documents
 
-Create a project in the browser, upload PDF or DOCX files, and choose **Extract arguments**.
+Create a project in the browser, upload PDF or DOCX files in the Sources window, and choose
+**Extract arguments**. The document count in the navigation bar opens that window.
 
 You can also run the extraction from the command line, for example on a machine with a GPU.
 
@@ -57,13 +58,20 @@ You can also run the extraction from the command line, for example on a machine 
 make pipeline ARGS="path/to/docs --name 'My corpus' --use-case science --focus 'what matters to you'"
 ```
 
+Coding agents can do this with the `extract-corpus` skill in `.agents/skills`. It prepares the run,
+starts it, and checks the result.
+
 Extraction makes many model calls. Six papers took about an hour and a half in our Immunology run.
 
 ## Choose a model
 
 Groundwork uses Llama 3.1 8B through Ollama by default. In the browser you can switch extraction and
-analysis to another local model or to OpenAI, each on its own. An API key you enter there stays in
-server memory and is never written to disk.
+analysis to Claude, another local model, or OpenAI, each on its own. An API key you enter there stays
+in server memory and is never written to disk.
+
+Claude uses the [Claude Code](https://code.claude.com) login on your computer and needs no API key.
+Set `LLM_PROVIDER=claude` in `.env` to make it the default. Calls count toward your own plan, so do
+not use this option on a server for other people. Embeddings still use Ollama.
 
 To change the default, edit `.env`. Any endpoint that follows the OpenAI API works.
 

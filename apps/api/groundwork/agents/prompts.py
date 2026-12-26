@@ -1,9 +1,9 @@
 from enum import StrEnum
 
 from groundwork_shared.enums import OperationType, UseCase
+from groundwork_shared.llm import LlmMessage
 
 from groundwork.agents.outcome import OperationOutcome
-from groundwork.llm.types import LlmMessage
 
 
 class Persona(StrEnum):

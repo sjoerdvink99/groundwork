@@ -78,7 +78,6 @@ interface Props {
   citationHoverComponentId: string | null;
   hoverArgumentId: string | null;
   hoverLitNodeIds: Set<string> | null;
-  hoveredDocumentId: string | null;
   hoveredComponentId: string | null;
   phantoms: PhantomNode[];
   groundedPhantomIds: Set<string>;
@@ -125,7 +124,6 @@ export function ProjectionPanel({
   citationHoverComponentId,
   hoverArgumentId,
   hoverLitNodeIds,
-  hoveredDocumentId,
   hoveredComponentId,
   phantoms,
   lensStances,
@@ -330,10 +328,7 @@ export function ProjectionPanel({
   }, [width, height, cancelGistDwell]);
 
   const hasHighlight =
-    litNodeIds.size > 0 ||
-    agentHighlightedIds.size > 0 ||
-    hoveredDocumentId !== null ||
-    hoveredComponentId !== null;
+    litNodeIds.size > 0 || agentHighlightedIds.size > 0 || hoveredComponentId !== null;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -363,7 +358,6 @@ export function ProjectionPanel({
       citationHoverComponentId,
       hoverArgumentId,
       hoverLitNodeIds,
-      hoveredDocumentId,
       hoveredComponentId,
       hoveredNodeId: hovered?.id ?? null,
       hoveredPhantomId: hoveredPhantom?.id ?? null,
@@ -386,7 +380,6 @@ export function ProjectionPanel({
     citationHoverComponentId,
     hoverArgumentId,
     hoverLitNodeIds,
-    hoveredDocumentId,
     hoveredComponentId,
     hovered,
     hasHighlight,

@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from time import monotonic
 
+from groundwork_shared.llm import count_answers
 from groundwork_shared.models import RunMetricModel
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -29,6 +30,16 @@ class RunMetrics:
             yield
         finally:
             self._pending[key] += round((monotonic() - started) * 1000)
+
+    @asynccontextmanager
+    async def stage(self, name: str):
+        with count_answers() as answers:
+            try:
+                async with self.time(f"stage_ms.{name}"):
+                    yield
+            finally:
+                for model, count in answers.items():
+                    self.count(f"models.{model}", count)
 
     async def flush(self) -> None:
         if not self._run_id or not self._pending:

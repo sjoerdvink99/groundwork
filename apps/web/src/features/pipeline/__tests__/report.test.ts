@@ -75,4 +75,11 @@ describe("buildReport", () => {
     expect(labelled(metrics, "Repeated claims merged")?.value).toBe("7");
     expect(labelled(metrics, "Boilerplate skipped")?.value).toBe("12 blocks");
   });
+
+  it("names every model that answered, the main one first", () => {
+    expect(labelled({ models: { a: 40 } }, "Model")).toEqual({ label: "Model", value: "a" });
+    const mixed = labelled({ models: { b: 3, a: 40 } }, "Model");
+    expect(mixed?.value).toBe("a");
+    expect(mixed?.hint).toBe("3 answers by b");
+  });
 });

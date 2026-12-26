@@ -1,7 +1,6 @@
 from collections.abc import Sequence
 
-from groundwork.llm.provider import LLMProvider
-from groundwork.llm.types import LlmMessage
+from groundwork_shared.llm import ChatModel, LlmMessage
 
 _MAX_TEXTS = 24
 _TEXT_LIMIT = 300
@@ -31,10 +30,10 @@ def _user_turn(label: str, texts: Sequence[str]) -> str:
     return f"{named}COMPONENTS:\n{listed}\n\nOne sentence, at most 16 words:"
 
 
-async def summarize_cluster(label: str, texts: Sequence[str], provider: LLMProvider) -> str:
+async def summarize_cluster(label: str, texts: Sequence[str], model: ChatModel) -> str:
     messages = [
         LlmMessage(role="system", content=_SYSTEM),
         LlmMessage(role="user", content=_user_turn(label, texts)),
     ]
-    content = await provider.complete(messages, temperature=0.0, max_tokens=60)
+    content = await model.complete(messages, temperature=0.0, max_tokens=60)
     return clean_gist(content)

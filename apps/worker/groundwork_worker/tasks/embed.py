@@ -4,8 +4,8 @@ from datetime import date
 from typing import Any
 
 from groundwork_shared.enums import PipelineStage
+from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS
 from groundwork_shared.models import ArgumentModel, PipelineRunModel
-from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from qdrant_client.models import PointStruct
 from sqlalchemy import select
 
@@ -81,7 +81,7 @@ def _component_payload(
 @celery_app.task(
     name="groundwork_worker.tasks.embed.embed_arguments",
     bind=True,
-    autoretry_for=(RateLimitError, APIConnectionError, APITimeoutError, InternalServerError),
+    autoretry_for=RETRYABLE_MODEL_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,

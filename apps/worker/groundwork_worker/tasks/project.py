@@ -4,6 +4,7 @@ import uuid
 import numpy as np
 import umap
 from groundwork_shared.enums import PipelineStage
+from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS
 from groundwork_shared.models import (
     ArgumentModel,
     BackingModel,
@@ -13,7 +14,6 @@ from groundwork_shared.models import (
     RebuttalModel,
     WarrantModel,
 )
-from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from sqlalchemy import select, update
 
 from groundwork_worker._db import get_session
@@ -36,7 +36,7 @@ _PANEL_GROUPS: list[list[type]] = [
 @celery_app.task(
     name="groundwork_worker.tasks.project.project_corpus",
     bind=True,
-    autoretry_for=(RateLimitError, APIConnectionError, APITimeoutError, InternalServerError),
+    autoretry_for=RETRYABLE_MODEL_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,

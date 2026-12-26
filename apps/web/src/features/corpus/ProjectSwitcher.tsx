@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, ChevronsUpDown, FolderPlus, Search } from "lucide-react";
+import { Check, ChevronsUpDown, FileText, FolderPlus, Search } from "lucide-react";
 import { Popover } from "@/components/Popover";
+import { useUIStore } from "@/stores/ui-store";
 import type { Corpus } from "@/lib/types";
 import { useCorpora } from "./api";
 import { CreateCorpusDialog } from "./CreateCorpusDialog";
@@ -18,6 +19,7 @@ export function ProjectSwitcher({ corpusId, corpusName }: Props) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const { data: corpora } = useCorpora();
   const navigate = useNavigate();
+  const setSourcesOpen = useUIStore((s) => s.setSourcesOpen);
 
   const filtered = (corpora ?? []).filter((c) =>
     c.name.toLowerCase().includes(filter.trim().toLowerCase()),
@@ -31,6 +33,7 @@ export function ProjectSwitcher({ corpusId, corpusName }: Props) {
   function handleCreated(corpus: Corpus) {
     setCreating(false);
     close();
+    setSourcesOpen(true);
     navigate({ to: "/corpus/$corpusId", params: { corpusId: corpus.id } });
   }
 
@@ -86,6 +89,18 @@ export function ProjectSwitcher({ corpusId, corpusName }: Props) {
           )}
         </div>
         <div className="border-t p-1">
+          {corpusId && (
+            <button
+              onClick={() => {
+                close();
+                setSourcesOpen(true);
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[12px] font-medium transition-colors hover:bg-accent"
+            >
+              <FileText size={13} className="shrink-0 text-muted-foreground" />
+              Sources of this project
+            </button>
+          )}
           <button
             onClick={() => {
               close();

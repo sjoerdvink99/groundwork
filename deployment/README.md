@@ -65,10 +65,11 @@ CORS is not configured because the frontend and API are same-origin behind nginx
 ### Runtime provider selection
 
 Analysts pick the model from the workbench without touching `.env`. Two independent slots:
-**extraction** (Sources panel header) drives the ingestion pipeline, **workbench** (canvas controls)
+**extraction** (Sources window header) drives the ingestion pipeline, **workbench** (canvas controls)
 drives agent operations. Local extraction with an OpenAI workbench works.
 Each slot is either `local` (endpoint + model name) or `openai` (API key, model
-`OPENAI_OVERRIDE_MODEL`).
+`OPENAI_OVERRIDE_MODEL`). The Claude option does not appear here, because the images do not contain
+Claude Code and a personal plan may not serve other people.
 
 A key is submitted once and held **in API process memory only**. It is never written to disk or
 Redis and never returned to the browser. The API hands back an opaque session id in an httpOnly,
@@ -93,7 +94,7 @@ process, so do not run the API with `uvicorn --workers > 1` without moving the s
 
 ### Extraction cost estimates
 
-The Sources panel shows an approximate cost range for extracting the uploaded documents on the
+The Sources window shows an approximate cost range for extracting the uploaded documents on the
 selected extraction model. It is computed from `documents.char_count` (captured at upload) against
 the pipeline's per-stage call profile; list prices live in `PRICES` in
 `apps/api/groundwork/services/estimate.py` and **must be updated when the provider changes them**.

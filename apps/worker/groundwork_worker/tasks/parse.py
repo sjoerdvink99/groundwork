@@ -41,7 +41,7 @@ async def _parse_and_mark(run_id: str, document_id: str) -> int | None:
     if not await document_exists(document_id):
         return None
     metrics = RunMetrics(run_id)
-    async with metrics.time("stage_ms.parse"):
+    async with metrics.stage("parse"):
         parsed = await parse_stored_document(document_id, metrics)
     await metrics.flush()
     return len(parsed.blocks)

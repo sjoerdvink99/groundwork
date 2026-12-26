@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PanelLeftOpen, X } from "lucide-react";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useArgumentDetailStore } from "@/stores/argument-detail-store";
-import { useUIStore, type SidePanel } from "@/stores/ui-store";
+import { useUIStore } from "@/stores/ui-store";
 import { useWorkspaceHydrated } from "@/stores/workspace-store";
 import { TopNav } from "@/components/TopNav";
-import { SourcesPanel } from "@/features/sources/SourcesPanel";
 import { WorkspaceCanvas } from "@/features/workspace/WorkspaceCanvas";
 import { EmptyWorkspace } from "@/features/workspace/EmptyWorkspace";
 import { SpacesHeader } from "@/features/projection-view/SpacesHeader";
@@ -15,12 +14,16 @@ import { ToulminDocsDialog } from "@/features/corpus/ToulminDocsDialog";
 import { ResizeHandle } from "@/components/ResizeHandle";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
-function CollapsedPanel({ label, onExpand }: { label: string; onExpand: () => void }) {
+interface Props {
+  corpusId: string | null;
+}
+
+function CollapsedSpaces({ onExpand }: { onExpand: () => void }) {
   return (
     <button
       type="button"
       onClick={onExpand}
-      title={`Expand ${label.toLowerCase()} panel`}
+      title="Expand spaces panel"
       className="group flex w-9 shrink-0 flex-col items-center gap-2 border-r bg-card pt-3 text-muted-foreground transition-colors hover:bg-accent/40 hover:text-foreground"
     >
       <PanelLeftOpen size={15} />
@@ -28,39 +31,31 @@ function CollapsedPanel({ label, onExpand }: { label: string; onExpand: () => vo
         className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70 group-hover:text-foreground"
         style={{ writingMode: "vertical-rl" }}
       >
-        {label}
+        Spaces
       </span>
     </button>
   );
 }
 
-function SidePanelFrame({
-  panel,
-  label,
-  children,
-}: {
-  panel: SidePanel;
-  label: string;
-  children: (collapse: () => void) => ReactNode;
-}) {
-  const { width, collapsed } = useUIStore((s) => s.panels[panel]);
-  const resizePanel = useUIStore((s) => s.resizePanel);
-  const setCollapsed = useUIStore((s) => s.setPanelCollapsed);
+function SpacesPanel({ corpusId }: Props) {
+  const { width, collapsed } = useUIStore((s) => s.spacesPanel);
+  const resize = useUIStore((s) => s.resizeSpaces);
+  const setCollapsed = useUIStore((s) => s.setSpacesCollapsed);
 
-  if (collapsed)
-    return <CollapsedPanel label={label} onExpand={() => setCollapsed(panel, false)} />;
+  if (collapsed) return <CollapsedSpaces onExpand={() => setCollapsed(false)} />;
   return (
     <>
       <div className="flex shrink-0 flex-col border-r" style={{ width }}>
-        {children(() => setCollapsed(panel, true))}
+        <SpacesHeader onCollapse={() => setCollapsed(true)} />
+        <div className="min-h-0 flex-1">
+          <ErrorBoundary>
+            <ProjectionView key={corpusId} corpusId={corpusId} />
+          </ErrorBoundary>
+        </div>
       </div>
-      <ResizeHandle onDelta={(delta) => resizePanel(panel, delta)} />
+      <ResizeHandle onDelta={resize} />
     </>
   );
-}
-
-interface Props {
-  corpusId: string | null;
 }
 
 export function Workbench({ corpusId }: Props) {
@@ -99,22 +94,7 @@ export function Workbench({ corpusId }: Props) {
       <TopNav corpusId={corpusId} onOpenDocs={() => setDocsOpen(true)} />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden">
-        <SidePanelFrame panel="sources" label="Sources">
-          {(collapse) => <SourcesPanel key={corpusId} corpusId={corpusId} onCollapse={collapse} />}
-        </SidePanelFrame>
-
-        <SidePanelFrame panel="spaces" label="Spaces">
-          {(collapse) => (
-            <>
-              <SpacesHeader onCollapse={collapse} />
-              <div className="min-h-0 flex-1">
-                <ErrorBoundary>
-                  <ProjectionView key={corpusId} corpusId={corpusId} />
-                </ErrorBoundary>
-              </div>
-            </>
-          )}
-        </SidePanelFrame>
+        <SpacesPanel corpusId={corpusId} />
 
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
           {!corpusId ? (

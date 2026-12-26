@@ -309,7 +309,7 @@ async def _judge(
 
     ctx.reporter.progress(0, total)
     judgments = await judge_stances(
-        tasks, tagged_candidates(pool.components, pool.themes), ctx.provider, on_judged
+        tasks, tagged_candidates(pool.components, pool.themes), ctx.model, on_judged
     )
     skipped = sum(judgment is None for row in judgments for judgment in row)
     ctx.reporter.step(f"Judged {plural(total - skipped, 'component')} for support or opposition")

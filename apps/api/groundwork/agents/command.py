@@ -2,11 +2,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 from groundwork_shared.grammar import COMPONENT_KINDS, NodeKind
+from groundwork_shared.llm import ChatModel, LlmMessage, ModelReplyError
 
 from groundwork.agents.parsing import extract_json_object, text_field
-from groundwork.llm.errors import ModelReplyError
-from groundwork.llm.provider import LLMProvider
-from groundwork.llm.types import LlmMessage
 
 _MAX_CLAIMS = 3
 _MAX_GATHER = 12
@@ -136,12 +134,12 @@ def coerce_directive(data: object, utterance: str) -> Directive:
     return Directive(intent="unclear", reply=reply or _FALLBACK_REPLY)
 
 
-async def interpret(utterance: str, provider: LLMProvider) -> Directive:
+async def interpret(utterance: str, model: ChatModel) -> Directive:
     messages = [
         LlmMessage(role="system", content=_SYSTEM),
         LlmMessage(role="user", content=f"ANALYST REQUEST: {utterance.strip()}"),
     ]
-    content = await provider.complete(messages, temperature=0.0, json_object=True)
+    content = await model.complete(messages, temperature=0.0, json_object=True)
     parsed = extract_json_object(content)
     if parsed is None:
         raise ModelReplyError("the command reply holds no JSON object")

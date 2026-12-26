@@ -26,26 +26,6 @@ export function useArgumentHover(argumentId: string | null): HoverProps {
   );
 }
 
-export function useComponentHover(componentId: string | null): HoverProps {
-  const setHoveredComponent = useSelectionStore((s) => s.setHoveredComponent);
-  useEffect(() => {
-    if (!componentId) return;
-    return () => {
-      const store = useSelectionStore.getState();
-      if (store.hoveredComponentId === componentId) store.setHoveredComponent(null);
-    };
-  }, [componentId]);
-  return useMemo(
-    () => ({
-      onMouseEnter: () => {
-        if (componentId) setHoveredComponent(componentId);
-      },
-      onMouseLeave: () => setHoveredComponent(null),
-    }),
-    [componentId, setHoveredComponent],
-  );
-}
-
 export function useCitationHover(
   componentId: string | null,
   argumentId: string | null,

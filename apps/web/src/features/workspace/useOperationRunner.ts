@@ -200,6 +200,9 @@ export function useOperationRunner({
           } else if (type === "message.delta") {
             text += data.delta;
             scheduleFlush();
+          } else if (type === "message.reset") {
+            text = "";
+            scheduleFlush();
           } else if (type === "error") {
             error = data.message;
           }

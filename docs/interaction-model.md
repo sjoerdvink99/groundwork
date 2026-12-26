@@ -180,7 +180,8 @@ frame against the data. The Toulmin graph is the frame.
 
 ### Navigation (reads — available inside every move)
 
-One act at four altitudes, hover-linked in both directions everywhere: **corpus**
+One act at four altitudes, hover-linked between substrate and workspace and linked to the
+reader by selection: **corpus**
 (substrate clusters, theme hulls, stance lens) ↔ **argument** (pills, collapsed-argument
 glyphs, edges) ↔ **component** (detail drawer, citation badges `[A1.W]`) ↔ **source** (reader with
 span-aligned highlights). Semantic zoom keeps each altitude legible; citation badges make
@@ -267,13 +268,13 @@ sivaraman2023ignore, cheng2024relic, alonso2016grade]`
 
 ### Traceability: requirement → mechanism
 
-| Req | Primary mechanisms (all implemented)                                                                                                                                                                      |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | Substrate ↔ workspace ↔ reader hover-linking; semantic zoom; stance lens; phantom projection; substrate cluster/theme navigation                                                                          |
-| R2  | `claim`/`rebuttal`/`complete` candidates with warrant + supporting handles; promotion via `GenerateCard` "Test as claim"                                                                                  |
-| R3  | `weigh` over one shared pool; ACH matrix with diagnosticity ranking; contested-evidence handles; competing claims share a column                                                                          |
-| R4  | Persistent workspace (pills, links, themes, results); assessments + verdict recorder; stance-cell override + set-aside; pure re-tally `tallyOf`; chain curation → stance mutation; reasoning trace         |
-| R5  | Source reader span highlighting; citation badges + `citation_map`; detail drawer; `trace` inference chain / linchpins; brief footnotes                                                                    |
+| Req | Primary mechanisms (all implemented)                                                                                                                                                               |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Substrate ↔ workspace hover-linking; reader linked by selection; semantic zoom; stance lens; phantom projection; substrate cluster/theme navigation                                                |
+| R2  | `claim`/`rebuttal`/`complete` candidates with warrant + supporting handles; promotion via `GenerateCard` "Test as claim"                                                                           |
+| R3  | `weigh` over one shared pool; ACH matrix with diagnosticity ranking; contested-evidence handles; competing claims share a column                                                                   |
+| R4  | Persistent workspace (pills, links, themes, results); assessments + verdict recorder; stance-cell override + set-aside; pure re-tally `tallyOf`; chain curation → stance mutation; reasoning trace |
+| R5  | Source reader span highlighting; citation badges + `citation_map`; detail drawer; `trace` inference chain / linchpins; brief footnotes                                                             |
 
 ---
 

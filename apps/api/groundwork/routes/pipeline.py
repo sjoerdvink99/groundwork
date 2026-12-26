@@ -13,7 +13,8 @@ from groundwork.deps import LLM_SESSION_COOKIE, DbSession
 from groundwork.domain.entities import PipelineRunRead
 from groundwork.domain.estimate import ExtractionEstimate
 from groundwork.infrastructure.celery import get_celery_app, uncovered_queues
-from groundwork.infrastructure.openai import resolve_slot
+from groundwork.infrastructure.chat_models import resolve_slot
+from groundwork.infrastructure.llm_session import holds_slot
 from groundwork.infrastructure.redis import get_redis
 from groundwork.infrastructure.sse import redis_sse_stream
 from groundwork.repositories.document import DocumentRepository
@@ -82,13 +83,14 @@ async def trigger_pipeline(
     await db.commit()
     await get_redis().set(run_heartbeat_key(str(run.id)), "1", ex=RUN_HEARTBEAT_TTL_SECONDS)
 
+    session_id = request.cookies.get(LLM_SESSION_COOKIE)
     get_celery_app().send_task(
         "groundwork_worker.tasks.orchestrate.run_pipeline",
         args=[
             str(run.id),
             str(corpus_id),
             [str(d.id) for d in docs],
-            request.cookies.get(LLM_SESSION_COOKIE),
+            session_id if holds_slot(session_id, LlmSlot.EXTRACTION) else None,
         ],
     )
 

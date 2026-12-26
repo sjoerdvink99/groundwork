@@ -3,22 +3,20 @@ import uuid
 
 from groundwork_shared.entities import CorpusContext
 from groundwork_shared.enums import PipelineStage
+from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS, ChatModel
 from groundwork_shared.models import ArgumentModel, DocumentBlockModel, GroundsModel
 from groundwork_shared.schemas import GroundingCheckResult
-from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from groundwork_worker._db import get_session
 from groundwork_worker.app import celery_app
-from groundwork_worker.config import PipelineConfig
+from groundwork_worker.config import get_config
 from groundwork_worker.corpus import load_corpus_context
 from groundwork_worker.llm import (
-    LlmBackend,
-    extraction_config,
+    as_messages,
+    extraction_model,
     gather_bounded,
-    get_llm_backend,
-    structured_completion,
 )
 from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
@@ -29,7 +27,7 @@ from groundwork_worker.reporting import SilentReporter, StageReporter
 @celery_app.task(
     name="groundwork_worker.tasks.ground.ground_check",
     bind=True,
-    autoretry_for=(RateLimitError, APIConnectionError, APITimeoutError, InternalServerError),
+    autoretry_for=RETRYABLE_MODEL_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,
@@ -57,7 +55,7 @@ async def _ground_and_mark(
 ) -> None:
     await mark_stage(run_id, PipelineStage.GROUNDING)
     metrics = RunMetrics(run_id)
-    async with metrics.time("stage_ms.ground"):
+    async with metrics.stage("ground"):
         await ground_document(
             argument_ids,
             corpus_id=corpus_id,
@@ -112,8 +110,8 @@ async def ground_document(
     session_id: str | None = None,
     metrics: RunMetrics | None = None,
 ) -> None:
-    backend = get_llm_backend(session_id)
-    config = extraction_config(session_id)
+    model = extraction_model(session_id)
+    config = get_config()
     progress = reporter or SilentReporter()
     counter = metrics or RunMetrics(None)
 
@@ -155,7 +153,7 @@ async def ground_document(
         checks = await gather_bounded(
             pending,
             config.ground_concurrency,
-            lambda item: _check_grounding(backend, config, item[0].text, item[1], context, counter),
+            lambda item: _check_grounding(model, item[0].text, item[1], context, counter),
             on_result=lambda item, _: progress.advance(item[0].text),
         )
 
@@ -171,8 +169,7 @@ async def ground_document(
 
 
 async def _check_grounding(
-    backend: LlmBackend,
-    config: PipelineConfig,
+    model: ChatModel,
     grounds_text: str,
     source_text: str,
     context: CorpusContext | None,
@@ -180,12 +177,4 @@ async def _check_grounding(
 ) -> GroundingCheckResult | None:
     prompt = build_grounding_prompt(grounds_text, source_text, context)
     metrics.count("llm.ground_calls", 1)
-    return await structured_completion(
-        backend,
-        config.model,
-        [
-            {"role": "system", "content": prompt["system"]},
-            {"role": "user", "content": prompt["user"]},
-        ],
-        GroundingCheckResult,
-    )
+    return await model.structured(as_messages(prompt), GroundingCheckResult)

@@ -31,37 +31,29 @@ function defaultEncodings(): Record<SubstrateSpace, PanelEncoding> {
   >;
 }
 
-export type SidePanel = "sources" | "spaces";
-
 interface PanelLayout {
   width: number;
   collapsed: boolean;
 }
 
-const PANEL_LIMITS: Record<SidePanel, { min: number; max: number }> = {
-  sources: { min: 220, max: 460 },
-  spaces: { min: 380, max: 860 },
-};
+const SPACES_WIDTH = { min: 380, max: 860 };
+const SPACES_SHARE = 0.38;
 
-const SPACES_SHARE = 0.34;
-
-function clampWidth(panel: SidePanel, width: number): number {
-  const { min, max } = PANEL_LIMITS[panel];
-  return Math.min(Math.max(Math.round(width), min), max);
+function clampSpacesWidth(width: number): number {
+  return Math.min(Math.max(Math.round(width), SPACES_WIDTH.min), SPACES_WIDTH.max);
 }
 
-function defaultPanels(): Record<SidePanel, PanelLayout> {
+function defaultSpacesPanel(): PanelLayout {
   const viewport = typeof window === "undefined" ? 1440 : window.innerWidth;
-  return {
-    sources: { width: 260, collapsed: false },
-    spaces: { width: clampWidth("spaces", viewport * SPACES_SHARE), collapsed: false },
-  };
+  return { width: clampSpacesWidth(viewport * SPACES_SHARE), collapsed: false };
 }
 
 interface UIState {
-  panels: Record<SidePanel, PanelLayout>;
-  resizePanel: (panel: SidePanel, delta: number) => void;
-  setPanelCollapsed: (panel: SidePanel, collapsed: boolean) => void;
+  sourcesOpen: boolean;
+  setSourcesOpen: (open: boolean) => void;
+  spacesPanel: PanelLayout;
+  resizeSpaces: (delta: number) => void;
+  setSpacesCollapsed: (collapsed: boolean) => void;
   visibleComponents: Record<ToulminComponentType, boolean>;
   selectionScope: SelectionScope;
   showEdges: boolean;
@@ -84,17 +76,23 @@ interface UIState {
 export const useUIStore = create<UIState>()(
   persist(
     immer((set) => ({
-      panels: defaultPanels(),
+      sourcesOpen: false,
 
-      resizePanel: (panel, delta) =>
+      setSourcesOpen: (open) =>
         set((state) => {
-          const layout = state.panels[panel];
-          layout.width = clampWidth(panel, layout.width + delta);
+          state.sourcesOpen = open;
         }),
 
-      setPanelCollapsed: (panel, collapsed) =>
+      spacesPanel: defaultSpacesPanel(),
+
+      resizeSpaces: (delta) =>
         set((state) => {
-          state.panels[panel].collapsed = collapsed;
+          state.spacesPanel.width = clampSpacesWidth(state.spacesPanel.width + delta);
+        }),
+
+      setSpacesCollapsed: (collapsed) =>
+        set((state) => {
+          state.spacesPanel.collapsed = collapsed;
         }),
 
       visibleComponents: Object.fromEntries(ALL_COMPONENT_TYPES.map((t) => [t, true])) as Record<
@@ -157,7 +155,7 @@ export const useUIStore = create<UIState>()(
     {
       name: "groundwork-ui",
       partialize: (s) => ({
-        panels: s.panels,
+        spacesPanel: s.spacesPanel,
         visibleComponents: s.visibleComponents,
         selectionScope: s.selectionScope,
         showEdges: s.showEdges,

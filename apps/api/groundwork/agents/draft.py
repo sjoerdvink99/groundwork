@@ -2,9 +2,7 @@ import re
 from collections.abc import Sequence
 
 from groundwork_shared.grammar import COMPONENT_KINDS, NodeKind
-
-from groundwork.llm.provider import LLMProvider
-from groundwork.llm.types import LlmMessage
+from groundwork_shared.llm import ChatModel, LlmMessage
 
 _CONTEXT_LIMIT = 240
 _DRAFT_LIMIT = 320
@@ -66,11 +64,11 @@ async def draft_component(
     kind: NodeKind,
     seed: str,
     context: Sequence[tuple[NodeKind, str]],
-    provider: LLMProvider,
+    model: ChatModel,
 ) -> str:
     messages = [
         LlmMessage(role="system", content=_SYSTEM),
         LlmMessage(role="user", content=_user_turn(kind, seed, context)),
     ]
-    content = await provider.complete(messages, temperature=0.2, max_tokens=140)
+    content = await model.complete(messages, temperature=0.2, max_tokens=140)
     return clean_draft(content)

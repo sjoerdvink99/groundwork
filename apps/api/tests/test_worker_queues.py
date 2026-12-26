@@ -62,3 +62,12 @@ def test_coverage_spread_across_workers_reports_nothing(monkeypatch: pytest.Monk
 def test_unreachable_broker_fails_open(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_inspect(monkeypatch, OSError("broker unreachable"))
     assert celery_infra.uncovered_queues() == set()
+
+
+def test_a_task_sent_by_the_api_lands_on_a_queue_the_worker_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(celery_infra, "_celery_app", None)
+    app = celery_infra.get_celery_app()
+    route = app.amqp.router.route({}, "groundwork_worker.tasks.orchestrate.run_pipeline")
+    assert route["queue"].name in _REQUIRED

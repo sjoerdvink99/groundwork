@@ -1,4 +1,5 @@
 import { FileUp, Loader2, Sparkles, TriangleAlert } from "lucide-react";
+import { useUIStore } from "@/stores/ui-store";
 import type { PipelineRun } from "@/lib/types";
 
 interface Props {
@@ -12,12 +13,15 @@ function Shell({
   title,
   detail,
   tone = "muted",
+  opensSources = false,
 }: {
   icon: React.ReactNode;
   title: string;
   detail: string;
   tone?: "muted" | "destructive";
+  opensSources?: boolean;
 }) {
+  const setSourcesOpen = useUIStore((s) => s.setSourcesOpen);
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
       <span
@@ -34,6 +38,15 @@ function Shell({
         {title}
       </p>
       <p className="max-w-[280px] text-xs leading-relaxed text-muted-foreground">{detail}</p>
+      {opensSources && (
+        <button
+          type="button"
+          onClick={() => setSourcesOpen(true)}
+          className="mt-1 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent"
+        >
+          Open sources
+        </button>
+      )}
     </div>
   );
 }
@@ -44,7 +57,8 @@ export function SubstrateEmptyState({ documentCount, run, running }: Props) {
       <Shell
         icon={<FileUp size={22} />}
         title="No sources yet"
-        detail="Upload PDFs or Word documents in the Sources panel on the left. The spaces fill once their arguments are extracted."
+        detail="Upload PDFs or Word documents. The spaces fill once their arguments are extracted."
+        opensSources
       />
     );
   }
@@ -67,7 +81,8 @@ export function SubstrateEmptyState({ documentCount, run, running }: Props) {
         tone="destructive"
         icon={<TriangleAlert size={22} />}
         title="Extraction failed"
-        detail={run.error_message || "Try running extraction again from the Sources panel."}
+        detail={run.error_message || "Try running extraction again."}
+        opensSources
       />
     );
   }
@@ -76,7 +91,8 @@ export function SubstrateEmptyState({ documentCount, run, running }: Props) {
     <Shell
       icon={<Sparkles size={22} />}
       title={`${documentCount} document${documentCount === 1 ? "" : "s"} ready`}
-      detail="Press “Extract arguments” in the Sources panel to find the Toulmin structures in them."
+      detail="Extract their arguments to find the Toulmin structures in them."
+      opensSources
     />
   );
 }

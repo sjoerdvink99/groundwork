@@ -5,18 +5,19 @@ import pytest
 from fastapi import FastAPI
 from groundwork.config import settings
 from groundwork.deps import LLM_SESSION_COOKIE, get_db
+from groundwork.infrastructure import chat_models
 from groundwork.infrastructure import llm_session as store
-from groundwork.infrastructure.openai import (
+from groundwork.infrastructure.chat_models import (
     active_llm_session_id,
-    get_chat_client,
-    get_openai_client,
+    release_idle_models,
     resolve_slot,
     workbench_model,
 )
-from groundwork.llm.openai_provider import get_provider
+from groundwork.infrastructure.embeddings import get_embedding_client
 from groundwork.repositories.document import DocumentRepository
 from groundwork.services import llm_session as service
 from groundwork_shared.enums import LlmProvider, LlmSlot
+from groundwork_shared.llm import LlmEndpoint
 from httpx import ASGITransport, AsyncClient
 from starlette.responses import StreamingResponse
 
@@ -26,7 +27,8 @@ _OPENAI = {"provider": "openai", "api_key": _KEY}
 
 
 @pytest.fixture(autouse=True)
-def clean_sessions() -> Generator[None, None, None]:
+def clean_sessions(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    monkeypatch.setattr(settings, "llm_provider", LlmProvider.LOCAL)
     store._sessions.clear()
     active_llm_session_id.set(None)
     yield
@@ -52,12 +54,12 @@ def stub_documents(
 
 @pytest.fixture
 def accept_all(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _verify(config: store.SlotConfig) -> str | None:
-        if config.provider is LlmProvider.OPENAI and config.api_key != _KEY:
+    async def _verify(endpoint: LlmEndpoint) -> str | None:
+        if endpoint.provider is LlmProvider.OPENAI and endpoint.api_key != _KEY:
             return "The provider rejected this API key."
         return None
 
-    monkeypatch.setattr(service, "verify_config", _verify)
+    monkeypatch.setattr(service, "verify_endpoint", _verify)
 
 
 async def _put(client: AsyncClient, slot: str, body: dict):
@@ -229,13 +231,8 @@ async def test_workbench_override_does_not_touch_embeddings(accept_all: None) ->
     session_id, _ = result
 
     active_llm_session_id.set(session_id)
-    assert workbench_model() == settings.openai_override_model
-    assert get_provider()._model == settings.openai_override_model
-
-    chat = await get_chat_client(LlmSlot.WORKBENCH)
-    embeddings = get_openai_client()
-    assert chat is not embeddings
-    assert str(chat.base_url).rstrip("/") == settings.openai_override_base_url.rstrip("/")
+    assert resolve_slot(LlmSlot.WORKBENCH).model == settings.openai_override_model
+    embeddings = get_embedding_client()
     assert str(embeddings.base_url).rstrip("/") == settings.openai_base_url.rstrip("/")
 
 
@@ -246,8 +243,7 @@ async def test_extraction_slot_does_not_move_the_workbench(accept_all: None) -> 
 
     active_llm_session_id.set(session_id)
     assert resolve_slot(LlmSlot.EXTRACTION).model == "mistral:7b"
-    assert workbench_model() == settings.agent_model
-    assert await get_chat_client(LlmSlot.WORKBENCH) is get_openai_client()
+    assert resolve_slot(LlmSlot.WORKBENCH) == store.default_slot(LlmSlot.WORKBENCH)
 
 
 async def test_estimate_follows_the_extraction_slot(
@@ -278,7 +274,7 @@ async def test_estimate_ignores_the_workbench_slot(
 
 
 async def test_slot_config_repr_redacts_key() -> None:
-    config = store.SlotConfig(
+    config = LlmEndpoint(
         provider=LlmProvider.OPENAI, base_url="https://api.openai.com/v1", model="m", api_key=_KEY
     )
     assert _KEY not in repr(config)
@@ -295,7 +291,7 @@ async def test_context_survives_into_streaming_response(
     @test_app.get("/api/v1/_probe")
     async def probe() -> StreamingResponse:
         async def _generate() -> AsyncGenerator[str, None]:
-            yield workbench_model()
+            yield resolve_slot(LlmSlot.WORKBENCH).model
 
         return StreamingResponse(_generate(), media_type="text/event-stream")
 
@@ -306,6 +302,54 @@ async def test_context_survives_into_streaming_response(
 
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         assert (await client.get("/api/v1/_probe")).text == settings.agent_model
+
+
+async def test_a_cleared_key_leaves_no_client_behind(accept_all: None) -> None:
+    result = await service.apply_slot(None, LlmSlot.WORKBENCH, _request(_OPENAI))
+    assert not isinstance(result, str)
+    session_id, _ = result
+    active_llm_session_id.set(session_id)
+    held = workbench_model()
+    await release_idle_models()
+    assert workbench_model() is held
+
+    await service.clear_slot(session_id, LlmSlot.WORKBENCH)
+    assert all(endpoint.api_key != _KEY for endpoint in chat_models._pool._models)
+
+
+async def test_claude_slot_needs_no_key_and_has_a_default_model(
+    test_client: AsyncClient, accept_all: None
+) -> None:
+    body = (await _put(test_client, "extraction", {"provider": "claude"})).json()
+    assert body["extraction"]["provider"] == "claude"
+    assert body["extraction"]["model"] == settings.claude_model
+    assert body["extraction"]["key_hint"] is None
+
+
+async def test_a_model_name_cannot_smuggle_a_flag(test_client: AsyncClient) -> None:
+    res = await _put(test_client, "workbench", {"provider": "claude", "model": "--add-dir=/"})
+    assert res.status_code == 422
+
+
+async def test_the_server_default_can_be_claude(
+    test_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "llm_provider", LlmProvider.CLAUDE)
+    body = (await test_client.get("/api/v1/llm-session")).json()
+    for slot in ("extraction", "workbench"):
+        assert body[slot]["provider"] == "claude"
+        assert body[slot]["model"] == settings.claude_model
+        assert body[slot]["configured"] is False
+
+
+async def test_a_default_openai_key_is_never_hinted(
+    test_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "llm_provider", LlmProvider.OPENAI)
+    monkeypatch.setattr(settings, "openai_api_key", _KEY)
+    body = (await test_client.get("/api/v1/llm-session")).json()
+    assert body["workbench"]["provider"] == "openai"
+    assert body["workbench"]["key_hint"] is None
 
 
 def _request(body: dict):

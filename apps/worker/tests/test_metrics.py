@@ -1,5 +1,6 @@
 import asyncio
 
+from groundwork_shared.llm.answers import record_answer
 from groundwork_worker.metrics import RunMetrics, _nest, format_report
 
 
@@ -69,3 +70,13 @@ def test_report_renders_groups_and_scalars():
     assert "segments" in report
     assert "total 4" in report
     assert "documents" in report
+
+
+async def test_a_stage_counts_answers_per_model() -> None:
+    metrics = RunMetrics(None)
+    async with metrics.stage("extract"):
+        record_answer("llama3.1:8b")
+        record_answer("llama3.1:8b")
+    assert metrics._pending["models.llama3.1:8b"] == 2
+    assert "stage_ms.extract" in metrics._pending
+    assert _nest({"models.llama3.1:8b": 2}) == {"models": {"llama3.1:8b": 2}}

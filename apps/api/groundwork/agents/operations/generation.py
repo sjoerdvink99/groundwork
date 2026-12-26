@@ -12,6 +12,7 @@ from groundwork_shared.grammar import (
     structural_target,
     validate_proposal,
 )
+from groundwork_shared.llm import ChatModel, LlmMessage, ModelReplyError
 
 from groundwork.agents.context import OperationContext
 from groundwork.agents.handles import (
@@ -25,9 +26,6 @@ from groundwork.agents.operations.structure import compute_gaps, gap_section
 from groundwork.agents.outcome import OperationOutcome
 from groundwork.agents.parsing import extract_json_array, indexed_items, text_field
 from groundwork.agents.reporting import plural
-from groundwork.llm.errors import ModelReplyError
-from groundwork.llm.provider import LLMProvider
-from groundwork.llm.types import LlmMessage
 from groundwork.repositories.models import ArgumentModel
 
 logger = logging.getLogger(__name__)
@@ -118,14 +116,12 @@ def _argument_lines(arguments: list[ArgumentModel], table: HandleTable) -> str:
     return "\n".join(lines)
 
 
-async def _complete_json_array(
-    provider: LLMProvider, system: str, user: str
-) -> list[dict[str, Any]]:
+async def _complete_json_array(model: ChatModel, system: str, user: str) -> list[dict[str, Any]]:
     messages = [
         LlmMessage(role="system", content=system),
         LlmMessage(role="user", content=user),
     ]
-    content = await provider.complete(messages, temperature=0.2)
+    content = await model.complete(messages, temperature=0.2)
     parsed = extract_json_array(content)
     if parsed is None:
         raise ModelReplyError("no candidate could be read from the reply")
@@ -163,7 +159,7 @@ def coerce_claim_candidates(
 async def generate_claim_candidates(
     arguments: list[ArgumentModel],
     table: HandleTable,
-    provider: LLMProvider,
+    model: ChatModel,
     hint: str | None = None,
 ) -> list[dict[str, Any]]:
     evidence: list[tuple[str, str]] = []
@@ -185,7 +181,7 @@ async def generate_claim_candidates(
     user = f"EVIDENCE:\n{numbered}"
     if hint:
         user += f"\n\nDIRECTION: {hint.strip()[:200]}"
-    parsed = await _complete_json_array(provider, _CLAIM_SYSTEM, user)
+    parsed = await _complete_json_array(model, _CLAIM_SYSTEM, user)
     return coerce_claim_candidates(parsed, evidence)
 
 
@@ -239,7 +235,7 @@ async def generate_rebuttal_candidates(
     targets: list[ArgumentModel],
     counters: list[ArgumentModel],
     table: HandleTable,
-    provider: LLMProvider,
+    model: ChatModel,
     hint: str | None = None,
 ) -> list[dict[str, Any]]:
     target_tags = [tag for arg in targets if (tag := table.tag_for(arg.id))]
@@ -254,7 +250,7 @@ async def generate_rebuttal_candidates(
     user += f"\n\nCOUNTER-EVIDENCE:\n{numbered_counters or '(none found in the corpus)'}"
     if hint:
         user += f"\n\nATTACK FOCUS: {hint.strip()[:200]}"
-    parsed = await _complete_json_array(provider, _REBUTTAL_SYSTEM, user)
+    parsed = await _complete_json_array(model, _REBUTTAL_SYSTEM, user)
     return coerce_rebuttal_candidates(parsed, target_tags, counter_handles)
 
 
@@ -322,7 +318,7 @@ async def generate_completion_candidates(
     arguments: list[ArgumentModel],
     gaps: list[dict[str, Any]],
     table: HandleTable,
-    provider: LLMProvider,
+    model: ChatModel,
     hint: str | None = None,
 ) -> list[dict[str, Any]]:
     if not gaps:
@@ -334,7 +330,7 @@ async def generate_completion_candidates(
     user = f"ARGUMENTS:\n{_argument_lines(arguments, table)}\n\nGAPS:\n{numbered}"
     if hint:
         user += f"\n\nFOCUS: {hint.strip()[:200]}"
-    parsed = await _complete_json_array(provider, _COMPLETE_SYSTEM, user)
+    parsed = await _complete_json_array(model, _COMPLETE_SYSTEM, user)
     return coerce_completion_candidates(parsed, gaps[:_COMPLETE_CANDIDATES], table)
 
 
@@ -355,7 +351,7 @@ async def run_claim(ctx: OperationContext) -> OperationOutcome:
     arguments = await load_arguments(ctx.selected_argument_ids, ctx.session)
     table = build_handle_table(arguments)
     ctx.reporter.step(f"Read the evidence in {plural(len(arguments), 'argument')}")
-    candidates = await generate_claim_candidates(arguments, table, ctx.provider, ctx.hint)
+    candidates = await generate_claim_candidates(arguments, table, ctx.model, ctx.hint)
     ctx.reporter.step(f"Proposed {plural(len(candidates), 'claim')} that the evidence supports")
     return OperationOutcome(
         handles=table,
@@ -374,9 +370,7 @@ async def run_rebuttal(ctx: OperationContext) -> OperationOutcome:
     table = build_handle_table(arguments + counters)
     rows = counter_rows(counters, table)
     ctx.reporter.step(f"Searched the corpus for counter-evidence and found {len(rows)}")
-    candidates = await generate_rebuttal_candidates(
-        arguments, counters, table, ctx.provider, ctx.hint
-    )
+    candidates = await generate_rebuttal_candidates(arguments, counters, table, ctx.model, ctx.hint)
     ctx.reporter.step(f"Proposed {plural(len(candidates), 'rebuttal')}")
     return OperationOutcome(
         handles=table,
@@ -390,9 +384,7 @@ async def run_complete(ctx: OperationContext) -> OperationOutcome:
     table = build_handle_table(arguments)
     gaps = await compute_gaps(table.argument_ids(), ctx.session)
     ctx.reporter.step(f"Found {plural(len(gaps), 'structural gap')}")
-    candidates = await generate_completion_candidates(
-        arguments, gaps, table, ctx.provider, ctx.hint
-    )
+    candidates = await generate_completion_candidates(arguments, gaps, table, ctx.model, ctx.hint)
     ctx.reporter.step(f"Drafted {plural(len(candidates), 'component')} to fill them")
     return OperationOutcome(
         handles=table,

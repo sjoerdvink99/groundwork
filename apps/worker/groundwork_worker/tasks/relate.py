@@ -3,9 +3,9 @@ import uuid
 
 import numpy as np
 from groundwork_shared.enums import PipelineStage
+from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS
 from groundwork_shared.models import ClaimModel, CrossDocRelationModel
 from groundwork_shared.schemas import CrossDocRelationResult
-from openai import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
 from qdrant_client.models import Record
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
@@ -13,7 +13,9 @@ from sqlalchemy.dialects.postgresql import insert
 from groundwork_worker._db import get_session
 from groundwork_worker._qdrant import scroll_components
 from groundwork_worker.app import celery_app
-from groundwork_worker.llm import extraction_config, get_llm_backend, structured_completion
+from groundwork_worker.config import get_config
+from groundwork_worker.llm import as_messages, extraction_model
+from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
 from groundwork_worker.prompts.relations import build_relation_prompt
 from groundwork_worker.reporting import SilentReporter, StageReporter
@@ -22,7 +24,7 @@ from groundwork_worker.reporting import SilentReporter, StageReporter
 @celery_app.task(
     name="groundwork_worker.tasks.relate.detect_relations",
     bind=True,
-    autoretry_for=(RateLimitError, APIConnectionError, APITimeoutError, InternalServerError),
+    autoretry_for=RETRYABLE_MODEL_ERRORS,
     retry_kwargs={"max_retries": 3},
     retry_backoff=True,
     retry_backoff_max=60,
@@ -35,7 +37,10 @@ def detect_relations(self, run_id: str, corpus_id: str, session_id: str | None =
 
 async def _relate_and_mark(run_id: str, corpus_id: str, session_id: str | None) -> None:
     await mark_stage(run_id, PipelineStage.RELATING, 0.75)
-    await relate_corpus(corpus_id, reporter=RedisReporter(run_id), session_id=session_id)
+    metrics = RunMetrics(run_id)
+    async with metrics.stage("relate"):
+        await relate_corpus(corpus_id, reporter=RedisReporter(run_id), session_id=session_id)
+    await metrics.flush()
 
 
 def _oldest_first(point: Record) -> tuple[int, str]:
@@ -48,8 +53,8 @@ async def relate_corpus(
     reporter: StageReporter | None = None,
     session_id: str | None = None,
 ) -> None:
-    backend = get_llm_backend(session_id)
-    config = extraction_config(session_id)
+    model = extraction_model(session_id)
+    config = get_config()
     progress = reporter or SilentReporter()
     progress.start("relate", 0)
 
@@ -117,14 +122,8 @@ async def relate_corpus(
                 prompt = build_relation_prompt(
                     text_by_claim[claim_ids[i]], text_by_claim[claim_ids[j]]
                 )
-                rel: CrossDocRelationResult | None = await structured_completion(
-                    backend,
-                    config.model,
-                    [
-                        {"role": "system", "content": prompt["system"]},
-                        {"role": "user", "content": prompt["user"]},
-                    ],
-                    CrossDocRelationResult,
+                rel: CrossDocRelationResult | None = await model.structured(
+                    as_messages(prompt), CrossDocRelationResult
                 )
 
             progress.advance(rel.relation_type.value if rel else "unrelated")

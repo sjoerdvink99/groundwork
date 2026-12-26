@@ -2,8 +2,8 @@ import uuid
 from typing import Any, cast
 
 from groundwork.agents.context import OperationContext
-from groundwork.llm.provider import LLMProvider
 from groundwork.repositories.embedding import EmbeddingRepository
+from groundwork_shared.llm import ChatModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -24,7 +24,7 @@ def operation_context(**overrides: Any) -> OperationContext:
         "corpus_id": uuid.uuid4(),
         "session": cast(AsyncSession, None),
         "embedding_repo": cast(EmbeddingRepository, None),
-        "provider": cast(LLMProvider, None),
+        "model": cast(ChatModel, None),
         "reporter": RecordingReporter(),
     }
     return OperationContext(**{**defaults, **overrides})

@@ -13,7 +13,7 @@ from groundwork.agents.context import (
 from groundwork.agents.runtime import QueueReporter, run_turn
 from groundwork.config import settings
 from groundwork.domain.agent import AgentEvent, AgentRequest
-from groundwork.llm.openai_provider import get_provider
+from groundwork.infrastructure.chat_models import workbench_model
 from groundwork.repositories.embedding import EmbeddingRepository
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ def agent_events(
         corpus_id=corpus_id,
         session=session,
         embedding_repo=embedding_repo,
-        provider=get_provider(),
+        model=workbench_model(),
         reporter=reporter,
         selected_argument_ids=selected[:limit],
         authored_claims=[AuthoredClaimInput(id=c.id, text=c.text) for c in request.authored_claims],

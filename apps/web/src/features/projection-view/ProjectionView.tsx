@@ -123,7 +123,6 @@ export function ProjectionView({ corpusId }: Props) {
   const selectedComponentIds = useSelectionStore((s) => s.selectedComponentIds);
   const agentHighlightedIds = useSelectionStore((s) => s.agentHighlightedIds);
   const citationHoverComponentId = useSelectionStore((s) => s.citationHoverComponentId);
-  const hoveredDocumentId = useSelectionStore((s) => s.hoveredDocumentId);
   const hoveredComponentId = useSelectionStore((s) => s.hoveredComponentId);
   const hoveredArgumentId = useSelectionStore((s) => s.hoveredArgumentId);
   const hoveredWorkspaceNodeId = useSelectionStore((s) => s.hoveredWorkspaceNodeId);
@@ -538,7 +537,6 @@ export function ProjectionView({ corpusId }: Props) {
               citationHoverComponentId={citationHoverComponentId}
               hoverArgumentId={hoveredArgumentId}
               hoverLitNodeIds={hoverAdjacentIds}
-              hoveredDocumentId={hoveredDocumentId}
               hoveredComponentId={hoveredComponentId}
               phantoms={phantomsBySpace.get(panel.id as SubstrateSpace) ?? []}
               groundedPhantomIds={groundedPhantoms}

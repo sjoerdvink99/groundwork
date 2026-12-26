@@ -15,6 +15,8 @@ class SlotRequest(BaseModel):
                 raise ValueError("A local provider requires an endpoint URL.")
             if not self.model.strip():
                 raise ValueError("A local provider requires a model name.")
+        if self.provider is LlmProvider.CLAUDE and self.model.strip().startswith("-"):
+            raise ValueError("A model name cannot start with a dash.")
         return self
 
 
@@ -30,4 +32,6 @@ class LlmSessionStatus(BaseModel):
     extraction: SlotStatus
     workbench: SlotStatus
     openai_default_model: str
+    claude_default_model: str
+    claude_available: bool
     expires_in_seconds: int | None = None

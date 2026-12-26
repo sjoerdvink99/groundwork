@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from groundwork_shared.enums import PipelineStage, RelationSource
+from groundwork_shared.llm import ChatModel
 from groundwork_shared.models import (
     ArgumentModel,
     BackingModel,
@@ -23,13 +24,11 @@ from sqlalchemy.dialects import postgresql
 from groundwork_worker._db import get_session
 from groundwork_worker._qdrant import merge_argument_components, scroll_components
 from groundwork_worker.app import celery_app
-from groundwork_worker.config import PipelineConfig
+from groundwork_worker.config import PipelineConfig, get_config
 from groundwork_worker.llm import (
-    LlmBackend,
-    extraction_config,
+    as_messages,
+    extraction_model,
     gather_bounded,
-    get_llm_backend,
-    structured_completion,
 )
 from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import DOCUMENT_PHASE_WEIGHT, RedisReporter, mark_stage
@@ -62,7 +61,7 @@ async def _merge_and_mark(
 ) -> None:
     await mark_stage(run_id, PipelineStage.COREFERRING, DOCUMENT_PHASE_WEIGHT + 0.02)
     metrics = RunMetrics(run_id)
-    async with metrics.time("stage_ms.corefer"):
+    async with metrics.stage("corefer"):
         await corefer_corpus(corpus_id, reporter, session_id, metrics)
         await resolve_backings(corpus_id, metrics)
     await metrics.flush()
@@ -74,7 +73,7 @@ async def corefer_corpus(
     session_id: str | None = None,
     metrics: RunMetrics | None = None,
 ) -> None:
-    config = extraction_config(session_id)
+    config = get_config()
     progress = reporter or SilentReporter()
     counter = metrics or RunMetrics(None)
 
@@ -84,11 +83,11 @@ async def corefer_corpus(
         progress.finish("no duplicate claims")
         return
 
-    backend = get_llm_backend(session_id)
+    model = extraction_model(session_id)
     verdicts = await gather_bounded(
         candidates,
         config.extract_concurrency,
-        lambda candidate: _same_assertion(backend, config, candidate, counter),
+        lambda candidate: _same_assertion(model, candidate, counter),
         on_result=lambda candidate, _: progress.advance(candidate.duplicate_text),
     )
 
@@ -164,22 +163,13 @@ async def _argument_profile(corpus_id: str) -> dict[uuid.UUID, tuple[int, str]]:
 
 
 async def _same_assertion(
-    backend: LlmBackend,
-    config: PipelineConfig,
+    model: ChatModel,
     candidate: _Candidate,
     metrics: RunMetrics,
 ) -> ClaimIdentityOutput | None:
     prompt = build_claim_identity_prompt(candidate.survivor_text, candidate.duplicate_text)
     metrics.count("llm.corefer_calls", 1)
-    return await structured_completion(
-        backend,
-        config.model,
-        [
-            {"role": "system", "content": prompt["system"]},
-            {"role": "user", "content": prompt["user"]},
-        ],
-        ClaimIdentityOutput,
-    )
+    return await model.structured(as_messages(prompt), ClaimIdentityOutput)
 
 
 async def _merge(candidate: _Candidate) -> None:

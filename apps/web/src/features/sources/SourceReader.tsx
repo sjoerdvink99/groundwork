@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useRef } from "react";
 import { Plus } from "lucide-react";
 import { useDocumentReader } from "@/features/corpus/api";
-import { useArgumentHover, useComponentHover } from "@/lib/hover";
 import { useSelectionStore } from "@/stores/selection-store";
 import { useBridgeColors } from "@/features/projection-view/bridge";
 import { TOULMIN_COLORS } from "@/lib/colors";
@@ -39,13 +38,7 @@ function ReaderMark({
   const span = segment.span!;
   const selectArgument = useSelectionStore((s) => s.selectArgument);
   const setSelectedComponentIds = useSelectionStore((s) => s.setSelectedComponentIds);
-  const hoverProps = useComponentHover(span.component_id);
-  const active = useSelectionStore(
-    (s) =>
-      s.hoveredComponentId === span.component_id ||
-      s.citationHoverComponentId === span.component_id ||
-      s.selectedComponentIds.has(span.component_id),
-  );
+  const active = useSelectionStore((s) => s.selectedComponentIds.has(span.component_id));
 
   return (
     <mark
@@ -54,10 +47,9 @@ function ReaderMark({
         selectArgument(argumentId);
         setSelectedComponentIds([span.component_id]);
       }}
-      {...hoverProps}
       className="gw-mark"
       style={{ "--mark": color } as React.CSSProperties}
-      title={`${span.component_type} · click to select, hover to find it in the spaces`}
+      title={`${span.component_type} · click to select it in the spaces`}
     >
       {segment.text}
     </mark>
@@ -75,9 +67,7 @@ function Passage({
   bridgeColors: Map<string, string>;
   registerRef: (argumentId: string, el: HTMLParagraphElement | null) => void;
 }) {
-  const hoverProps = useArgumentHover(passage.argument_id);
   const active = useSelectionStore((s) => s.selectedArgumentIds.has(passage.argument_id));
-  const hovered = useSelectionStore((s) => s.hoveredArgumentId === passage.argument_id);
 
   const addable: AddableComponent[] = passage.spans.map((s) => ({
     componentId: s.component_id,
@@ -91,8 +81,6 @@ function Passage({
       ref={(el) => registerRef(passage.argument_id, el)}
       className="gw-passage group relative"
       data-active={active}
-      data-hovered={hovered}
-      {...hoverProps}
     >
       {segmentize(passage).map((seg, i) =>
         seg.span ? (

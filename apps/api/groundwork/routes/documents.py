@@ -1,11 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
 
 from groundwork.deps import DbSession
-from groundwork.domain.entities import DocumentRead, DocumentReader
-from groundwork.services.argument import ArgumentService
+from groundwork.domain.entities import DocumentRead
+from groundwork.domain.reader import DocumentReader
 from groundwork.services.document import DocumentService
+from groundwork.services.reader.service import ReaderService
 
 router = APIRouter(tags=["documents"])
 
@@ -33,8 +34,22 @@ async def list_documents(corpus_id: uuid.UUID, db: DbSession) -> list[DocumentRe
 
 @router.get("/documents/{document_id}/reader", response_model=DocumentReader)
 async def get_document_reader(document_id: uuid.UUID, db: DbSession) -> DocumentReader:
-    service = ArgumentService(db)
-    return await service.get_document_reader(document_id)
+    reader = await ReaderService(db).read(document_id)
+    if reader is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    return reader
+
+
+@router.get("/documents/{document_id}/figures/{ordinal}", response_class=Response)
+async def get_document_figure(document_id: uuid.UUID, ordinal: int, db: DbSession) -> Response:
+    image = await ReaderService(db).figure(document_id, ordinal)
+    if image is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Figure not found")
+    return Response(
+        content=image,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

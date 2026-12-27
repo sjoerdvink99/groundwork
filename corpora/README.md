@@ -65,8 +65,8 @@ make corpus-load
 ```
 
 This restores the graphs and then rebuilds the vectors in Qdrant. If the source documents are in
-`data/`, it also stores them in MinIO. Only a new extraction needs those files, so the load finishes
-without them.
+`data/`, it also stores them in MinIO. The reader needs those files to show figures and repair the
+text, and a new extraction needs them too. The load finishes without them.
 
 ## What stays out of git
 

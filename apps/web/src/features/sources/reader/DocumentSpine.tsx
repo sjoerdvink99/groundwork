@@ -1,9 +1,8 @@
 import { useMemo } from "react";
 import { TOULMIN_COLORS } from "@/lib/colors";
 import { useSelectionStore } from "@/stores/selection-store";
-import { useBridgeColors } from "@/features/projection-view/bridge";
-import type { ReaderPassage } from "@/lib/types";
-import { documentCoverage, type CoverageSegment, type DocumentCoverage } from "./coverage";
+import type { DocumentReader, ReaderComponent } from "@/lib/types";
+import { documentCoverage, type CoverageSegment, type DocumentCoverage } from "../coverage";
 
 interface SegmentProps {
   segment: CoverageSegment;
@@ -41,44 +40,43 @@ function summary(coverage: DocumentCoverage): string {
   return `${base} · longest stretch without one: ${Math.round(gap.size * 100)}%`;
 }
 
-const SCALE_HINT =
-  "Positions run from the start of the document to the end of the last extracted passage. The document itself may continue past it.";
-
 interface Props {
-  corpusId: string;
-  passages: ReaderPassage[];
+  reader: DocumentReader;
+  colorOf: (component: ReaderComponent) => string;
   onJump: (argumentId: string) => void;
 }
 
-export function DocumentSpine({ corpusId, passages, onJump }: Props) {
+export function DocumentSpine({ reader, colorOf, onJump }: Props) {
   const selectedArgumentIds = useSelectionStore((s) => s.selectedArgumentIds);
-  const bridgeColors = useBridgeColors(corpusId);
-
-  const coverage = useMemo(() => documentCoverage(passages), [passages]);
-  const claimByArgument = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of passages) {
-      const claim = p.spans.find((s) => s.component_type === "claim");
-      if (claim) map.set(p.argument_id, claim.component_id);
-    }
-    return map;
-  }, [passages]);
+  const coverage = useMemo(
+    () => documentCoverage(reader.passages, reader.extent),
+    [reader.passages, reader.extent],
+  );
+  const claims = useMemo(
+    () =>
+      new Map(
+        reader.components
+          .filter((c) => c.component_type === "claim")
+          .map((claim) => [claim.argument_id, claim]),
+      ),
+    [reader.components],
+  );
 
   if (coverage.segments.length === 0) return null;
 
   const anySelected = selectedArgumentIds.size > 0;
 
   return (
-    <div className="border-b bg-card/60 px-4 pb-2 pt-2.5">
+    <div>
       <div className="relative h-2 w-full overflow-hidden rounded-full bg-muted">
         {coverage.segments.map((segment) => {
-          const claimId = claimByArgument.get(segment.argumentId);
+          const claim = claims.get(segment.argumentId);
           const active = selectedArgumentIds.has(segment.argumentId);
           return (
             <SpineSegment
               key={segment.argumentId}
               segment={segment}
-              color={(claimId && bridgeColors.get(claimId)) || TOULMIN_COLORS.claim}
+              color={claim ? colorOf(claim) : TOULMIN_COLORS.claim}
               active={active}
               dimmed={anySelected && !active}
               onJump={onJump}
@@ -86,9 +84,7 @@ export function DocumentSpine({ corpusId, passages, onJump }: Props) {
           );
         })}
       </div>
-      <p className="mt-1.5 truncate text-[9px] text-muted-foreground/70" title={SCALE_HINT}>
-        {summary(coverage)}
-      </p>
+      <p className="mt-1.5 truncate text-[10px] text-muted-foreground">{summary(coverage)}</p>
     </div>
   );
 }

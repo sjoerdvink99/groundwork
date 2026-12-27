@@ -59,7 +59,7 @@ db-generate: require-env
 # ─── Dev servers ──────────────────────────────────────────────────────────────
 
 dev-api:
-	cd apps/api && uv run uvicorn groundwork.main:app --reload --port 8000
+	cd apps/api && uv run uvicorn groundwork.main:app --reload --timeout-graceful-shutdown 2 --port 8000
 
 dev-worker:
 	cd apps/worker && uv run --env-file ../../.env celery -A groundwork_worker.app worker --loglevel=info -Q default,llm

@@ -19,11 +19,8 @@ from groundwork.domain.entities import (
     ArgumentRead,
     BackingRead,
     ClaimRead,
-    DocumentReader,
     GroundsRead,
     QualifierRead,
-    ReaderPassage,
-    ReaderSpan,
     RebuttalRead,
     WarrantRead,
 )
@@ -138,72 +135,10 @@ def _arg_to_read(a: ArgumentModel) -> ArgumentRead:
     )
 
 
-_COMPONENT_TYPES = {
-    "claims": "claim",
-    "grounds": "grounds",
-    "warrants": "warrant",
-    "backings": "backing",
-    "qualifiers": "qualifier",
-    "rebuttals": "rebuttal",
-}
-
-
-def _spans_within(argument: ArgumentModel) -> list[ReaderSpan]:
-    segment = argument.segment
-    if segment is None:
-        return []
-    spans: list[ReaderSpan] = []
-    for relationship, component_type in _COMPONENT_TYPES.items():
-        for component in getattr(argument, relationship, []):
-            start, end = component.quote_start, component.quote_end
-            if start is None or end is None:
-                continue
-            relative_start = start - segment.char_start
-            relative_end = end - segment.char_start
-            if not 0 <= relative_start < relative_end <= len(segment.text):
-                continue
-            spans.append(
-                ReaderSpan(
-                    component_id=component.id,
-                    component_type=component_type,
-                    start=relative_start,
-                    end=relative_end,
-                )
-            )
-    return _non_overlapping(spans)
-
-
-def _non_overlapping(spans: list[ReaderSpan]) -> list[ReaderSpan]:
-    ordered = sorted(spans, key=lambda span: (span.start, -span.end))
-    kept: list[ReaderSpan] = []
-    cursor = 0
-    for span in ordered:
-        if span.start >= cursor:
-            kept.append(span)
-            cursor = span.end
-    return kept
-
-
 class ArgumentService:
     def __init__(self, session: AsyncSession) -> None:
         self._repo = ArgumentRepository(session)
         self._session = session
-
-    async def get_document_reader(self, document_id: uuid.UUID) -> DocumentReader:
-        arguments = await self._repo.list_by_document(document_id)
-        passages = [
-            ReaderPassage(
-                argument_id=argument.id,
-                text=argument.segment.text,
-                start=argument.segment.char_start,
-                end=argument.segment.char_end,
-                section_path=list(argument.segment.section_path),
-                spans=_spans_within(argument),
-            )
-            for argument in arguments
-            if argument.segment is not None
-        ]
-        return DocumentReader(document_id=document_id, passages=passages)
 
     async def get_detail(self, argument_id: uuid.UUID) -> ArgumentDetail | None:
         arg = await self._repo.get_by_id(argument_id)

@@ -67,6 +67,10 @@ export function useDocumentReader(documentId: string | null) {
   });
 }
 
+export function figureUrl(documentId: string, ordinal: number): string {
+  return `${BASE}/documents/${documentId}/figures/${ordinal}`;
+}
+
 export function useUploadDocument(corpusId: string) {
   const qc = useQueryClient();
   return useMutation({

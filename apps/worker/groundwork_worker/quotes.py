@@ -1,60 +1,21 @@
 import re
 
-_ELLIPSIS = re.compile(r"\s*(?:\.{3}|…)\s*")
+from groundwork_shared.folding import fold
 
-_TRANSLATIONS = {
-    "‘": "'",
-    "’": "'",
-    "‚": "'",
-    "“": '"',
-    "”": '"',
-    "„": '"',
-    "–": "-",
-    "—": "-",
-    "−": "-",
-    "­": "",
-    "ﬀ": "ff",
-    "ﬁ": "fi",
-    "ﬂ": "fl",
-    "ﬃ": "ffi",
-    "ﬄ": "ffl",
-    " ": " ",
-}
+_ELLIPSIS = re.compile(r"\s*(?:\.{3}|…)\s*")
 
 _ANCHOR_WORDS = 6
 
 
-def _fold(text: str) -> tuple[str, list[int]]:
-    folded: list[str] = []
-    offsets: list[int] = []
-    at_space = True
-    for index, char in enumerate(text):
-        replacement = _TRANSLATIONS.get(char, char)
-        if not replacement:
-            continue
-        if replacement.isspace():
-            if at_space:
-                continue
-            folded.append(" ")
-            offsets.append(index)
-            at_space = True
-            continue
-        for piece in replacement.lower():
-            folded.append(piece)
-            offsets.append(index)
-        at_space = False
-    return "".join(folded), offsets
-
-
 def _fold_needle(text: str) -> str:
-    folded, _ = _fold(text)
+    folded, _ = fold(text)
     return folded.strip()
 
 
 def locate(haystack: str, needle: str) -> tuple[int, int] | None:
     if not needle or not needle.strip():
         return None
-    folded, offsets = _fold(haystack)
+    folded, offsets = fold(haystack)
     target = _fold_needle(needle)
     if not target:
         return None

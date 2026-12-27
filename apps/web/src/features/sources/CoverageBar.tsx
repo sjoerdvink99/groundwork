@@ -1,9 +1,12 @@
 import { useMemo } from "react";
-import type { ArgumentSpan } from "@/lib/types";
+import type { Document } from "@/lib/types";
 import { documentCoverage } from "./coverage";
 
-export function CoverageBar({ spans }: { spans: ArgumentSpan[] }) {
-  const coverage = useMemo(() => documentCoverage(spans), [spans]);
+export function CoverageBar({ document }: { document: Document }) {
+  const coverage = useMemo(
+    () => documentCoverage(document.argument_spans, document.char_count),
+    [document.argument_spans, document.char_count],
+  );
 
   if (coverage.segments.length === 0) return null;
 

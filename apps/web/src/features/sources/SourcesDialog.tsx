@@ -11,7 +11,7 @@ import { DocumentList } from "./DocumentList";
 import { DropZone } from "./DropZone";
 import { ExtractButton } from "./ExtractButton";
 import { ExtractionFocusDialog } from "./ExtractionFocusDialog";
-import { SourceReader } from "./SourceReader";
+import { SourceReader } from "./reader/SourceReader";
 import type { DocumentUploads } from "./useDocumentUploads";
 
 const HEADER_BUTTON =

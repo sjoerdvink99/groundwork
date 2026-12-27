@@ -11,6 +11,14 @@ class BoundingBox(BaseModel):
     right: float
     bottom: float
 
+    @property
+    def width(self) -> float:
+        return self.right - self.left
+
+    @property
+    def height(self) -> float:
+        return self.top - self.bottom
+
 
 class TableData(BaseModel):
     markdown: str

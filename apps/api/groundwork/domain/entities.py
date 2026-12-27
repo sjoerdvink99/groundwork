@@ -62,27 +62,6 @@ class DocumentRead(BaseModel):
     argument_spans: list[ArgumentSpan] = Field(default_factory=list)
 
 
-class ReaderSpan(BaseModel):
-    component_id: UUID
-    component_type: str
-    start: int
-    end: int
-
-
-class ReaderPassage(BaseModel):
-    argument_id: UUID
-    text: str
-    start: int
-    end: int
-    section_path: list[str] = Field(default_factory=list)
-    spans: list[ReaderSpan] = Field(default_factory=list)
-
-
-class DocumentReader(BaseModel):
-    document_id: UUID
-    passages: list[ReaderPassage] = Field(default_factory=list)
-
-
 class ArgumentRead(BaseModel):
     id: UUID
     document_id: UUID

@@ -95,7 +95,7 @@ function DocumentRow({
             <Clock size={10} /> Pending processing
           </p>
         )}
-        <CoverageBar spans={doc.argument_spans} />
+        <CoverageBar document={doc} />
         {deleteMutation.isError && (
           <p className="text-[10px] text-destructive">
             Could not delete: {deleteMutation.error.message}

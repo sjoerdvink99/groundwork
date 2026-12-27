@@ -292,25 +292,92 @@ export interface ToulminGraphData {
   topic_clusters: TopicCluster[];
 }
 
-export interface ReaderSpan {
+export interface Mark {
   component_id: string;
-  component_type: ToulminComponentType;
   start: number;
   end: number;
 }
 
-export interface ReaderPassage {
-  argument_id: string;
+export interface MarkedText {
   text: string;
+  marks: Mark[];
+}
+
+interface ReaderElementBase {
   start: number;
-  end: number;
-  section_path: string[];
-  spans: ReaderSpan[];
+  page: number | null;
+}
+
+export interface HeadingElement extends ReaderElementBase {
+  kind: "heading";
+  level: number;
+  content: MarkedText;
+}
+
+export interface ParagraphElement extends ReaderElementBase {
+  kind: "paragraph";
+  content: MarkedText;
+}
+
+export interface ListElement extends ReaderElementBase {
+  kind: "list";
+  bulleted: boolean;
+  items: MarkedText[];
+}
+
+export interface TableRow {
+  cells: { content: MarkedText; columns: number }[];
+  is_group: boolean;
+}
+
+export interface TableElement extends ReaderElementBase {
+  kind: "table";
+  caption: MarkedText | null;
+  header: TableRow[];
+  rows: TableRow[];
+  notes: MarkedText[];
+  component_ids: string[];
+}
+
+export interface FigureElement extends ReaderElementBase {
+  kind: "figure";
+  ordinal: number;
+  aspect_ratio: number | null;
+  caption: MarkedText;
+}
+
+export interface FootnotesElement extends ReaderElementBase {
+  kind: "footnotes";
+  items: MarkedText[];
+}
+
+export interface PreformattedElement extends ReaderElementBase {
+  kind: "preformatted";
+  content: MarkedText;
+}
+
+export type ReaderElement =
+  | HeadingElement
+  | ParagraphElement
+  | ListElement
+  | TableElement
+  | FigureElement
+  | FootnotesElement
+  | PreformattedElement;
+
+export interface ReaderComponent {
+  id: string;
+  argument_id: string;
+  component_type: ToulminComponentType;
+  text: string;
 }
 
 export interface DocumentReader {
   document_id: string;
-  passages: ReaderPassage[];
+  extent: number;
+  elements: ReaderElement[];
+  components: ReaderComponent[];
+  passages: ArgumentSpan[];
 }
 
 interface MessageDeltaPayload {

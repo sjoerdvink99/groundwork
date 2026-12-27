@@ -40,9 +40,12 @@ on the left and the reader is on the right. Uploads and extraction continue when
 closed, and the navigation bar shows the progress. The window is built on `components/Dialog.tsx`,
 which keeps the keyboard inside it and returns the focus when it closes.
 
-Each document shows how many arguments were found and where in the text they are. The reader lists the
-extracted passages and highlights their components. During extraction, a bar shows the current stage
-and opens to show each document.
+Each document shows how many arguments were found and where in the text they are. The reader
+shows the whole document with its headings, lists, tables, figures, and footnotes, and highlights the
+components in place. Clicking a highlight selects it in the spaces. The legend counts each kind and
+hides or shows its highlights. When a component rests on a whole table, it is listed under that table.
+The bar on top shows where the arguments are, and a click on it jumps there. During extraction, a bar
+shows the current stage and opens to show each document.
 
 The extraction focus lets the analyst describe what matters before extracting. The cost line gives a
 low and a high estimate for OpenAI models. With Claude it says that calls count toward the plan. The

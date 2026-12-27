@@ -2,6 +2,8 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from groundwork_shared.pdf import open_pdf, page_texts
+
 _EARLIEST_YEAR = 1900
 _COVER_CHARS = 3000
 _YEAR_PATTERN = re.compile(r"\b(1[89]\d{2}|20\d{2})\b")
@@ -40,15 +42,13 @@ def _read(filename: str, content: bytes) -> tuple[str, dict[str, str]]:
 
 
 def _read_pdf(content: bytes) -> tuple[str, dict[str, str]]:
-    import pypdfium2 as pdfium
-
-    doc = pdfium.PdfDocument(content)
-    pages = [page.get_textpage().get_text_bounded().strip() for page in doc]
-    metadata = {
-        "title": doc.get_metadata_value("Title") or "",
-        "creation_date": doc.get_metadata_value("CreationDate") or "",
-    }
-    return "\n\n".join(p for p in pages if p), metadata
+    with open_pdf(content) as pdf:
+        pages = [page.strip() for page in page_texts(pdf)]
+        metadata = {
+            "title": pdf.get_metadata_value("Title") or "",
+            "creation_date": pdf.get_metadata_value("CreationDate") or "",
+        }
+    return "\n\n".join(page for page in pages if page), metadata
 
 
 def _read_docx(content: bytes) -> tuple[str, dict[str, str]]:

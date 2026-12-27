@@ -15,13 +15,13 @@ export interface DocumentCoverage {
 
 const MIN_VISIBLE_SIZE = 0.004;
 
-export function documentCoverage(passages: ArgumentSpan[]): DocumentCoverage {
+export function documentCoverage(passages: ArgumentSpan[], length: number): DocumentCoverage {
   const ordered = [...passages]
     .filter((p) => p.end > p.start)
     .sort((a, b) => a.start - b.start || a.end - b.end);
 
-  const extent = ordered.reduce((max, p) => Math.max(max, p.end), 0);
-  if (extent === 0) return { segments: [], extent: 0, coveredFraction: 0, largestGap: null };
+  const extent = ordered.reduce((max, p) => Math.max(max, p.end), length);
+  if (ordered.length === 0) return { segments: [], extent, coveredFraction: 0, largestGap: null };
 
   const segments = ordered.map((p) => ({
     argumentId: p.argument_id,
@@ -42,6 +42,9 @@ export function documentCoverage(passages: ArgumentSpan[]): DocumentCoverage {
       cursor = p.end;
     }
   }
+
+  const remainder = { offset: cursor / extent, size: (extent - cursor) / extent };
+  if (remainder.size > (largestGap?.size ?? 0)) largestGap = remainder;
 
   return { segments, extent, coveredFraction: covered / extent, largestGap };
 }

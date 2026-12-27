@@ -27,3 +27,10 @@ async def ensure_bucket() -> None:
         await asyncio.to_thread(client.head_bucket, Bucket=settings.minio_bucket)
     except ClientError:
         await asyncio.to_thread(client.create_bucket, Bucket=settings.minio_bucket)
+
+
+async def read_object(key: str) -> bytes:
+    def read() -> bytes:
+        return get_minio_client().get_object(Bucket=settings.minio_bucket, Key=key)["Body"].read()
+
+    return await asyncio.to_thread(read)

@@ -3,7 +3,12 @@ import uuid
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from groundwork.repositories.models import ArgumentModel, DocumentModel, SegmentModel
+from groundwork.repositories.models import (
+    ArgumentModel,
+    DocumentBlockModel,
+    DocumentModel,
+    SegmentModel,
+)
 
 
 class DocumentRepository:
@@ -51,6 +56,14 @@ class DocumentRepository:
             select(DocumentModel)
             .where(DocumentModel.corpus_id == corpus_id)
             .order_by(DocumentModel.created_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def list_blocks(self, document_id: uuid.UUID) -> list[DocumentBlockModel]:
+        result = await self._session.execute(
+            select(DocumentBlockModel)
+            .where(DocumentBlockModel.document_id == document_id)
+            .order_by(DocumentBlockModel.ordinal)
         )
         return list(result.scalars().all())
 

@@ -184,6 +184,18 @@ deployment. Details in `deployment/README.md`.
   except an inferred warrant, whose absent quote *is* the signal. There is no fuzzy text matching
   anywhere in the system. `groundwork_shared.measure` is the separate **cheap** metadata path (no
   layout model) that the API runs at upload. `docs/ingestion-pipeline.md`.
+- **The reader shows a view of the blocks, never the raw text.** `services/reader/` in the API turns
+  `document_blocks` into typed elements (`domain/reader.py`) on every read and stores nothing.
+  `furniture` drops running headers and stray symbols but never quoted text, `arrangement` joins
+  paragraphs split by a page or a float, `headings` infers levels (docling gives every PDF heading
+  level 1), and `tables` reads the markdown back into cells. `figures` pairs a caption with its picture
+  by position, joins split captions, and finds the page region when docling stored no picture. `SourceText` keeps the stored offset of
+  every character, so quotes still land after the text is cleaned. All text, including table cells, is a
+  `MarkedText`. The web app (`features/sources/reader/`) only renders. New clean-up rules belong here
+  and not in the pipeline, because changing block text moves every stored quote.
+- **Spacing is repaired from the PDF.** Docling writes "ef fi cacy" and "medianfollow-up".
+  `source_text.clean` aligns the letters with the page text of the stored PDF and takes its spaces.
+  Without the file in MinIO the reader still works, without figures or repair.
 - **Tables are evidence, not a node kind**: a table becomes one `grounds` row with
   `grounds_type = tabular`, carrying an LLM one-sentence reading as `text`, the markdown verbatim as
   `quote`, and `table_data` (markdown, caption, footnotes, dimensions, truncation). Referenced tables
@@ -194,6 +206,16 @@ deployment. Details in `deployment/README.md`.
   pipeline's call profile into a **low/high dollar range** — never a single figure, because segment
   yield is unknowable in advance. Local slots report no API cost.
   `docs/ingestion-pipeline.md` §Cost estimates.
+- **The graph holds what the document says.** A qualifier is the author's own wording with the strength
+  of that wording, a rebuttal is only one the author states, and an argument without grounds is
+  dropped (`is_valid_argument`). The critical questions add their findings to the warrant's
+  `reasoning_trace` and change no component. Verification replaces a warrant only when it is wrong.
+- **Every component is readable alone.** Extraction, table reading and the fact check receive the first
+  3,000 characters of the document (`document_opening`), so a claim says what "BEMPEG" is. Without that,
+  neither search nor `relate` can connect documents that name one thing differently.
+- **`relate` compares each claim with its nearest claim in every other document** (`nearest_pairs`), up to
+  `RELATE_MAX_PAIRS`. A fixed similarity cutoff left Immunology with 11 candidate pairs out of 15,279.
+  The model may answer that a pair is unrelated.
 - **Run metrics**: every stage counts through `RunMetrics` into the `run_metrics` table with an
   atomic upsert (correct across parallel Celery processes, no Redis dependency), folded into
   `pipeline_runs.metrics` by `complete`. Yield, quote-location rate, warrant statuses, table
@@ -291,6 +313,7 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
 - **Sources is a window**, not a panel: `features/sources/SourcesControl` in the navbar (document count,
   extraction progress) and the project menu open `SourcesDialog` (`ui-store.sourcesOpen`, not
   persisted). Uploads live in `useDocumentUploads`, outside the dialog, so closing it loses nothing.
+  `reader/` shows the full document (see Architecture).
   Nothing in the window writes hover state, because the views it would light up are behind it; clicking
   a mark still selects. Every modal uses `components/Dialog.tsx` (inert page, focus return, topmost-only Escape).
 - Spaces collapses and resizes (`ui-store.spacesPanel`). `SpacesHeader` holds the lens chip with
@@ -367,7 +390,8 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
   unconditionally** before capping the rest at `_PER_DOCUMENT_LIMIT` under the type quota. The
   unconditional first slot is the load-bearing part: with more source documents than
   `_TYPE_QUOTA["claim"]`, interleaving alone still lets the majority fill the quota before a
-  dissenting source is reached. Guard: `test_retrieve_evidence_reaches_a_document_the_ranking_buries`.
+  dissenting source is reached. The limits are 12 per document and 48 in all, because the stance judge
+  drops what does not bear, while a limit of 5 filled up with pieces that only share words with the claim. Guard: `test_retrieve_evidence_reaches_a_document_the_ranking_buries`.
 - **Retrieval must be reproducible, so every ranking needs a tiebreaker.** `rank_components`
   ordered only by `ts_rank` and `_fuse` sorted only by RRF score. Both tie constantly on corpora
   with near-duplicate phrasing (the legal corpus has dozens of variants of "failed to submit
@@ -412,6 +436,9 @@ context. `/draft` **writes nothing** — its reply is reviewed beside the analys
   the typed graph grammar at six Toulmin kinds plus `theme`, so `ADMISSIBLE`, `check_well_formed`,
   P1–P5 and `grammar.gen.ts` are all untouched. Adding a node kind to carry tables would be a
   formalism change masquerading as a pipeline fix.
+- **Open a PDF only through `groundwork_shared/pdf.py`, and close every page.** PDFium is not thread-safe
+  and pypdfium2 pages are freed by the garbage collector on any thread. A page left open crashed the
+  whole API process. `open_pdf` holds the lock and every page, text page and bitmap is closed inside it.
 - **A failed model call is an error, never an empty finding.** Stance runs in batches of 8, a skipped
   item is asked again once, and an item still unjudged is left out of the tally and reported.
   `MODEL_ERRORS` become an `error` event or a 502 with `describe_failure`; returning neutral stances told the analyst "No

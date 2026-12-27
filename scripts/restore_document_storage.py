@@ -33,7 +33,7 @@ async def main() -> None:
     by_hash = _index_by_hash()
     if not by_hash:
         print(f"no source files under {SOURCE_ROOT}, so the original files are not restored")
-        print("only a new extraction of these documents needs them")
+        print("the reader then shows no figures and does not repair the text")
         return
 
     ensure_bucket()

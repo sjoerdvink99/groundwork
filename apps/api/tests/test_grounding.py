@@ -460,7 +460,7 @@ async def test_weighed_claims_share_the_pool_evenly(monkeypatch):
     def evidence_for(claim: str) -> list[ArgumentModel]:
         return [
             _argument(f"{claim} is discussed at length in source number {i} of the corpus")
-            for i in range(30)
+            for i in range(retrieval._POOL_LIMIT)
         ]
 
     evidence = {"first": evidence_for("first"), "second": evidence_for("second")}
@@ -478,7 +478,7 @@ async def test_weighed_claims_share_the_pool_evenly(monkeypatch):
     _, components = await retrieve_evidence(["first", "second"], operation_context())
 
     drawn = [component.text.split()[0] for component in components]
-    assert drawn.count("first") == drawn.count("second") == 12
+    assert drawn.count("first") == drawn.count("second") == retrieval._POOL_LIMIT // 2
 
 
 def test_an_unjudged_component_stays_out_of_the_tally():

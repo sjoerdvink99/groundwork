@@ -1,5 +1,11 @@
 import pytest
-from groundwork_shared.enums import ClaimType, QualifierStrength, RelationSource, WarrantType
+from groundwork_shared.enums import (
+    ClaimType,
+    GroundsType,
+    QualifierStrength,
+    RelationSource,
+    WarrantType,
+)
 from groundwork_worker.extraction.passages import apply_semantic_corrections, is_valid_argument
 from groundwork_worker.extraction.storage import backing_source, claim_key
 from groundwork_worker.extraction.warrants import word_overlap
@@ -7,6 +13,7 @@ from groundwork_worker.prompts.schemas import (
     ArgumentOutput,
     BackingOutput,
     ClaimOutput,
+    GroundsOutput,
     QualifierOutput,
     WarrantOutput,
 )
@@ -35,8 +42,23 @@ def make_argument(
     return ArgumentOutput(
         claim=ClaimOutput(text=claim_text, quote=claim_text, claim_type=claim_type),
         qualifier=qualifier,
+        grounds=[
+            GroundsOutput(
+                text="Emissions rose 2% in 2023",
+                quote="rose 2% in 2023",
+                grounds_type=GroundsType.STATISTICAL,
+            )
+        ],
         warrant=warrant,
     )
+
+
+def test_a_claim_without_evidence_is_rejected():
+    argument = make_argument()
+    segment = "Emissions rose 2% in 2023, so they are rising steadily."
+    assert is_valid_argument(argument, segment) is True
+    argument.grounds = []
+    assert is_valid_argument(argument, segment) is False
 
 
 def test_short_claim_is_rejected():

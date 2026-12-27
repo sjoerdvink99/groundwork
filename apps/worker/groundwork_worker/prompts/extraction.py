@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from groundwork_shared.entities import CorpusContext
 
-from groundwork_worker.prompts.context import build_context_block, build_use_case_examples
+from groundwork_worker.prompts.context import (
+    build_context_block,
+    build_use_case_examples,
+    opening_block,
+)
 
 BASE_SYSTEM_PROMPT = """You are an expert in argumentation analysis using the Toulmin model.
 
@@ -48,12 +52,21 @@ The ONE exception: a warrant with `extraction_method: "inferred"` is by definiti
 the passage, so its `quote` must be `null`. If the warrant IS stated in the passage, set
 `extraction_method: "explicit"` and quote it. Every other component always has a real quote.
 
+The quote of a claim is the words in which the author states the conclusion, not the evidence for it.
+
 If you cannot find a verbatim span for a component, omit that component entirely rather than
 inventing a quote.
 
 ---
 
 Component guidelines:
+- Every `text` is read alone, next to components from other documents. Name its subject so that a reader who has not seen this document understands it. Replace "the drug", "the agency", or "this approach" with what it is. When a claim, grounds, or rebuttal uses a name or abbreviation that is not common knowledge, say once in a few words what kind of thing it is, for example "apixaban, an oral blood thinner,". Take that only from the passage or the document opening.
+- A claim is one sentence with one assertion. Leave its evidence, its strength, and your own comments out of it. A claim whose evidence is not in this passage is not an argument, so leave it out.
+- Grounds state what was found, measured, or observed. A description of what was done ("cells were isolated", "affinity was measured") is not grounds. Give the result, with its figures.
+- A warrant is one general principle in one sentence that would still make sense without this passage. Do not repeat the findings in it.
+- A qualifier is the author's own wording that marks how sure they are. `text` is only those words, for example "suggesting" or "clearly demonstrated". `strength` says how sure those words sound: strong ("demonstrates", "clearly"), moderate ("indicates", "consistent with"), weak ("suggests", "appears to"), hedged ("could", "may", "we propose"). Words for size or scope, such as "substantially" or "uniformly", are part of the claim and not a qualifier. If the author states the claim without wording for sureness, return null.
+- Before you finish, look for rebuttals: exceptions, limits, contrary results, and conditions the author states, often after "however", "although", "only", "except", or "but". Return only those the passage states. Never add your own objections or calls for further research.
+- The passage comes from a PDF, so a symbol can be damaged. "K d 5 280 nM" means "Kd = 280 nM". Copy the damage in `quote`. In `text`, leave out any relation you cannot read with certainty, and do not mention the damage.
 - Classify claim type: empirical (facts/phenomena), normative (values/ought), methodological (research design), or interpretive (synthesises or interprets other claims). Interpretive claims use language like "across studies", "the literature suggests", "on balance" — do not call these empirical.
 - Classify grounds type: statistical, observational, experimental, theoretical, or anecdotal.
 - Classify warrant type: causal, analogical, authoritative, sign, statistical, or definitional.
@@ -86,7 +99,7 @@ Extraction:
 - Claim — text: "Childhood vaccination at 95% coverage eliminates endemic measles transmission"; quote: "Widespread immunization therefore effectively eliminates endemic transmission"; claim_type: empirical
 - Grounds — text: "An RCT across 12 countries found 95% coverage cut measles incidence by 98% versus unvaccinated populations"; quote: "A randomized controlled trial across 12 countries found that childhood vaccination programs achieving 95% coverage reduced measles incidence by 98% compared with unvaccinated populations"; grounds_type: experimental
 - Warrant — text: "Coverage above the herd immunity threshold protects susceptible individuals and breaks transmission chains"; quote: null; warrant_type: causal; extraction_method: inferred; reasoning_trace: "The trial reports a coverage-to-incidence effect; the move to elimination assumes population-level immunity interrupts transmission."
-- Qualifier — text: "effectively"; quote: "effectively"; strength: strong
+- Qualifier — text: "effectively"; quote: "effectively"; strength: moderate
 - Rebuttal — text: "Waning vaccine immunity could restore susceptibility at high coverage"; quote: "although waning immunity could restore susceptibility"; rebuttal_type: undercutting
 
 EXAMPLE — non-argumentative passage.
@@ -133,6 +146,7 @@ def build_extraction_prompt(
     text: str,
     context: CorpusContext | None = None,
     section_path: list[str] | None = None,
+    opening: str = "",
 ) -> dict[str, str]:
     user_parts: list[str] = []
     if context and context.extraction_focus:
@@ -142,6 +156,8 @@ def build_extraction_prompt(
             "particular care and completeness. Still extract any other well-formed argument "
             "the passage contains."
         )
+    if opening:
+        user_parts.append(opening_block(opening))
     if section_path:
         user_parts.append(f"SECTION: {' > '.join(section_path)}")
     user_parts.append(f"Extract the Toulmin argument structure from this passage:\n\n{text}")

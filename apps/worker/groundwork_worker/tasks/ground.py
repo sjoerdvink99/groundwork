@@ -20,6 +20,7 @@ from groundwork_worker.llm import (
 )
 from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
+from groundwork_worker.prompts.context import document_opening
 from groundwork_worker.prompts.grounding import build_grounding_prompt
 from groundwork_worker.reporting import SilentReporter, StageReporter
 
@@ -67,7 +68,7 @@ async def _ground_and_mark(
 
 
 async def _load_windows(
-    document_ids: set[uuid.UUID], radius: int
+    document_ids: set[uuid.UUID],
 ) -> dict[uuid.UUID, tuple[list[uuid.UUID], list[str]]]:
     windows: dict[uuid.UUID, tuple[list[uuid.UUID], list[str]]] = {}
     async with get_session() as session:
@@ -131,11 +132,12 @@ async def ground_document(
             .where(ArgumentModel.id.in_(uuids))
         )
         arguments = list(result.scalars().all())
-        windows = await _load_windows(
-            {argument.document_id for argument in arguments}, config.ground_context_blocks
-        )
+        windows = await _load_windows({argument.document_id for argument in arguments})
+        openings = {
+            document_id: document_opening(texts) for document_id, (_, texts) in windows.items()
+        }
 
-        pending: list[tuple[GroundsModel, str]] = [
+        pending: list[tuple[GroundsModel, str, str]] = [
             (
                 grounds,
                 _context_for(
@@ -144,6 +146,7 @@ async def ground_document(
                     windows.get(argument.document_id),
                     config.ground_context_blocks,
                 ),
+                openings[argument.document_id],
             )
             for argument in arguments
             for grounds in argument.grounds
@@ -153,11 +156,11 @@ async def ground_document(
         checks = await gather_bounded(
             pending,
             config.ground_concurrency,
-            lambda item: _check_grounding(model, item[0].text, item[1], context, counter),
+            lambda item: _check_grounding(model, item[0].text, item[1], context, counter, item[2]),
             on_result=lambda item, _: progress.advance(item[0].text),
         )
 
-        for (grounds, _), check in zip(pending, checks, strict=True):
+        for (grounds, _, _), check in zip(pending, checks, strict=True):
             if check is None:
                 continue
             grounds.is_grounded = check.is_grounded and check.quantitative_check_passed
@@ -174,7 +177,8 @@ async def _check_grounding(
     source_text: str,
     context: CorpusContext | None,
     metrics: RunMetrics,
+    opening: str,
 ) -> GroundingCheckResult | None:
-    prompt = build_grounding_prompt(grounds_text, source_text, context)
+    prompt = build_grounding_prompt(grounds_text, source_text, context, opening)
     metrics.count("llm.ground_calls", 1)
     return await model.structured(as_messages(prompt), GroundingCheckResult)

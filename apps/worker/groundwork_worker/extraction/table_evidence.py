@@ -81,6 +81,7 @@ async def extract_table_argument(
     by_ordinal: dict[int, Block],
     corpus_context: CorpusContext | None,
     metrics: RunMetrics,
+    opening: str = "",
 ) -> Extraction | None:
     block = block_of(segment, by_ordinal)
     surrounding = _surrounding_prose(block, by_ordinal) if block else []
@@ -91,6 +92,7 @@ async def extract_table_argument(
         segment.section_path,
         surrounding,
         corpus_context,
+        opening,
     )
     output = await model.structured(as_messages(prompt), ToulminExtractionOutput)
     metrics.count("llm.table_extract_calls", 1)

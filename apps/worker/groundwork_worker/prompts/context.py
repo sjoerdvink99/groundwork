@@ -4,6 +4,19 @@ from groundwork_shared.entities import CorpusContext
 
 from groundwork_worker.prompts.use_cases import USE_CASE_EXAMPLES, USE_CASE_TEMPORAL_GUIDANCE
 
+_OPENING_CHARS = 3000
+
+
+def document_opening(block_texts: list[str]) -> str:
+    return "\n".join(block_texts)[:_OPENING_CHARS].strip()
+
+
+def opening_block(opening: str) -> str:
+    return (
+        "DOCUMENT OPENING, for context only. Use it to understand the text below and to name what "
+        f"it talks about. Never extract or quote from it.\n{opening}"
+    )
+
 
 def with_context(context: CorpusContext | None, body: str) -> str:
     block = build_context_block(context)

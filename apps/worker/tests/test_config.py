@@ -25,5 +25,4 @@ def test_get_config_is_singleton() -> None:
 def test_pipeline_config_thresholds_in_unit_interval() -> None:
     config = PipelineConfig()
     assert 0.0 <= config.warrant_similarity_threshold <= 1.0
-    assert 0.0 <= config.relate_similarity_threshold <= 1.0
     assert 0.0 <= config.relate_confidence_threshold <= 1.0

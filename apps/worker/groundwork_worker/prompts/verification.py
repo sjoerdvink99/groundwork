@@ -26,8 +26,10 @@ def build_verification_prompt(
             "Return:\n"
             "- is_valid: true if the warrant genuinely bridges grounds to claim\n"
             "- reasoning: one paragraph explaining your assessment\n"
-            "- refined_warrant: an improved, more precise warrant text, or null if the "
-            "original is already precise\n"
+            "- refined_warrant: null in most cases. Give a replacement only when the original "
+            "states a false or circular principle, or does not connect these grounds to this "
+            "claim. A replacement is one sentence stating one general principle. Put caveats, "
+            "missing evidence, and advice in reasoning, never in the warrant\n"
             "- valid_until_estimate_year: estimated year after which this warrant no longer "
             "applies, or null if the warrant is universal or its expiry cannot be determined",
         ),

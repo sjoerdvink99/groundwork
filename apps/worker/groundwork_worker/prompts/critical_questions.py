@@ -33,9 +33,7 @@ def build_critical_questions_prompt(
             "than what the claim asserts.\n\n"
             "For each question return:\n"
             "  passed: true if the argument survives this challenge\n"
-            "  issue: null if passed; a single precise sentence identifying the flaw if failed\n\n"
-            "Also return revised_qualifier_strength reflecting the aggregate epistemic "
-            "status: strong, moderate, weak, hedged, or none.",
+            "  issue: null if passed; a single precise sentence identifying the flaw if failed",
         ),
         "user": (
             f"Claim: {claim}\n\n"

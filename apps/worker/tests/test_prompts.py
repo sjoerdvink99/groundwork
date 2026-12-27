@@ -1,7 +1,7 @@
 from groundwork_shared.entities import CorpusContext
 from groundwork_shared.enums import UseCase
 from groundwork_worker.prompts import extraction
-from groundwork_worker.prompts.context import build_context_block
+from groundwork_worker.prompts.context import build_context_block, document_opening
 from groundwork_worker.prompts.extraction import BASE_SYSTEM_PROMPT, build_extraction_prompt
 
 PASSAGE = "Rising sea temperatures accelerate coral bleaching across reef systems."
@@ -37,6 +37,13 @@ def test_examples_dropped_cleanly_when_over_budget(monkeypatch):
     assert "DOMAIN-SPECIFIC EXAMPLES" not in prompt["system"]
     assert BASE_SYSTEM_PROMPT in prompt["system"]
     assert "<extraction_focus>" in prompt["system"]
+
+
+def test_document_opening_precedes_the_passage():
+    opening = document_opening(["Reefs under heat stress", "ABSTRACT", "x" * 5000])
+    assert len(opening) == 3000
+    user = build_extraction_prompt(PASSAGE, opening=opening)["user"]
+    assert user.index("Reefs under heat stress") < user.index(PASSAGE)
 
 
 def test_context_block_orders_focus_before_instructions():

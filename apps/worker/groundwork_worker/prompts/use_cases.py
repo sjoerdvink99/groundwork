@@ -23,7 +23,7 @@ Extraction:
 - Grounds: Satellite imagery over six months shows 340% construction increase, reinforced bunkers, and high-voltage power infrastructure (observational, source_year: current year)
 - Warrant: Hardened storage construction combined with high-voltage infrastructure is a reliable indicator of facility role transition toward high-value or energy-intensive operations (sign, inferred)
 - Qualifier: "suggest" (hedged)
-- Rebuttal: Construction patterns could reflect civilian industrial expansion or unrelated infrastructure upgrades; single-source imagery limits confidence
+- Rebuttal: none, because the passage states none
 - Temporal scope: Assessment is valid only for the period covered by the six-month imagery window; no claim is made about future trajectory. temporal_scope_text: "from the past six months". warrant_valid_until_year: null (sign principle is durable).
 
 ---
@@ -37,7 +37,7 @@ Extraction:
 - Grounds: 78% of coordination messages occurred within 48 hours of cross-border movement events over a 90-day window (statistical, source_year: current year)
 - Warrant: When communication frequency clusters tightly around operational events, the operational event is functioning as a coordination trigger rather than coincidence (causal, inferred)
 - Qualifier: "indicates" (moderate)
-- Rebuttal: Temporal correlation does not establish causation; communications may cluster for unrelated operational reasons
+- Rebuttal: none, because the passage states none
 - Temporal scope: The 78% figure reflects the 90-day collection window only; network behaviour may have shifted since. temporal_scope_text: "over a 90-day window".
 """
 
@@ -51,7 +51,7 @@ Extraction:
 - Grounds: Meta-analysis of 47 RCTs (n=12,840) found SMD 0.58 (95% CI 0.43–0.73) vs. active controls; effects persisted at 6 months in 31 studies (experimental)
 - Warrant: When a pooled effect from diverse RCTs exceeds 0.4 SMD with a narrow confidence interval and durable follow-up effects, the intervention has a generalisable causal impact on the outcome (causal/statistical, inferred)
 - Qualifier: "found" with stated CI (strong)
-- Rebuttal: Heterogeneity across populations, intervention protocols, and comparators may limit generalisability; publication bias could inflate effect sizes
+- Rebuttal: none, because the passage states none
 - Temporal scope: The meta-analytic evidence reflects the literature available at publication; newer RCTs may revise the pooled estimate. warrant_valid_until_year: null (causal principle holds if new evidence replicates). temporal_scope_text: null.
 
 ---
@@ -65,7 +65,7 @@ Extraction:
 - Grounds: Correlation between self-reported 24h recall and biomarker-validated nutrient levels was r = 0.28–0.33 across three cohorts (observational)
 - Warrant: Correlations below r = 0.4 between a self-reported measure and its biomarker criterion indicate non-trivial random measurement error, which produces regression dilution bias in outcome analyses (sign/causal, inferred)
 - Qualifier: "suggest" (moderate)
-- Rebuttal: Biomarker validation itself is imperfect; the correlation range may still be sufficient for ranking participants in large cohorts
+- Rebuttal: none, because the passage states none
 - Temporal scope: Measurement error principle is durable; specific r-values reflect cohort data collected at time of publication. temporal_scope_text: null.
 """
 
@@ -79,7 +79,7 @@ Extraction:
 - Grounds: The mechanism imposes equivalent carbon costs on imports as on domestic producers under the EU ETS; GATT Article XX(b) permits measures necessary to protect the environment (theoretical/observational)
 - Warrant: Trade measures that do not discriminate between domestic and imported products beyond the regulatory burden they seek to equalise fall within established WTO exceptions for environmental protection (authoritative/definitional, inferred)
 - Qualifier: "consistent with" (moderate)
-- Rebuttal: WTO panels may interpret "necessary" under Article XX(b) strictly; comparable climate ambition requirements may constitute disguised trade restrictions
+- Rebuttal: none, because the passage states none
 - Temporal scope: Warrant validity tied to current WTO treaty text; if Article XX(b) is amended by future WTO rounds, the warrant changes. temporal_scope_text: "under GATT Article XX(b)". warrant_valid_from_year: 1995 (WTO establishment). warrant_valid_until_year: null (treaty still in force).
 
 ---
@@ -93,7 +93,7 @@ Extraction:
 - Grounds: 11 EU member states introducing mandatory paid parental leave 2005–2015 saw average 6.3pp increase in female labour force participation within five years, without male employment displacement (observational, source_year: 2015)
 - Warrant: Policy outcomes observed across comparable economies under similar institutional conditions are predictive of outcomes in analogous contexts, providing sufficient evidence for policy adoption (analogical, inferred)
 - Qualifier: "should" (strong normative)
-- Rebuttal: Institutional, cultural, and labour market differences between comparator states and the target jurisdiction may limit transferability; confounding factors (concurrent economic conditions) may explain the observed increases
+- Rebuttal: none, because the passage states none
 - Temporal scope: Evidence window is 2005–2015; post-2015 labour market shifts (gig economy, COVID) may affect transferability. temporal_scope_text: "between 2005 and 2015". claim_valid_from_year: 2015.
 """
 

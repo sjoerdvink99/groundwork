@@ -11,6 +11,6 @@ class GroundingCheckResult(BaseModel):
 
 
 class CrossDocRelationResult(BaseModel):
-    relation_type: RelationType
+    relation_type: RelationType | None
     confidence: float = Field(ge=0.0, le=1.0)
     reasoning: str

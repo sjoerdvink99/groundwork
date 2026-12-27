@@ -48,6 +48,17 @@ def _oldest_first(point: Record) -> tuple[int, str]:
     return (year or 0, str(point.id))
 
 
+def nearest_pairs(similarity: np.ndarray, document_ids: list[str]) -> list[tuple[int, int]]:
+    documents = np.array(document_ids)
+    pairs: set[tuple[int, int]] = set()
+    for claim, document in enumerate(document_ids):
+        for other in set(document_ids) - {document}:
+            members = np.flatnonzero(documents == other)
+            nearest = int(members[np.argmax(similarity[claim, members])])
+            pairs.add((min(claim, nearest), max(claim, nearest)))
+    return sorted(pairs, key=lambda pair: (-float(similarity[pair]), pair))
+
+
 async def relate_corpus(
     corpus_id: str,
     reporter: StageReporter | None = None,
@@ -67,24 +78,17 @@ async def relate_corpus(
     payloads = [p.payload or {} for p in points]
     claim_ids = [uuid.UUID(str(p.id)) for p in points]
     argument_ids = [uuid.UUID(payload["argument_id"]) for payload in payloads]
-    document_ids = [payload.get("document_id") for payload in payloads]
+    document_ids = [str(payload.get("document_id")) for payload in payloads]
 
     vectors = np.array([p.vector for p in points], dtype=np.float32)
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
     vectors = vectors / np.maximum(norms, 1e-8)
     sim_matrix = vectors @ vectors.T
 
-    candidate_pairs = [
-        (i, j)
-        for i in range(len(points))
-        for j in range(i + 1, len(points))
-        if document_ids[i] != document_ids[j]
-        and sim_matrix[i, j] >= config.relate_similarity_threshold
-    ]
+    candidate_pairs = nearest_pairs(sim_matrix, document_ids)
     if not candidate_pairs:
         progress.finish("no candidate pairs")
         return
-    candidate_pairs.sort(key=lambda pair: float(sim_matrix[pair[0], pair[1]]), reverse=True)
 
     async with get_session() as session:
         texts_result = await session.execute(
@@ -126,12 +130,13 @@ async def relate_corpus(
                     as_messages(prompt), CrossDocRelationResult
                 )
 
-            progress.advance(rel.relation_type.value if rel else "unrelated")
-            if rel and rel.confidence > config.relate_confidence_threshold:
+            relation = rel.relation_type if rel else None
+            progress.advance(relation.value if relation else "unrelated")
+            if rel and relation and rel.confidence > config.relate_confidence_threshold:
                 return {
                     "source_argument_id": argument_ids[j],
                     "target_argument_id": argument_ids[i],
-                    "relation_type": rel.relation_type.value,
+                    "relation_type": relation.value,
                     "confidence": rel.confidence,
                 }
             return None

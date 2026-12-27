@@ -97,7 +97,6 @@ class CriticalQuestionsOutput(BaseModel):
     warrant_validity: CriticalQuestionResult
     backing_sufficiency: CriticalQuestionResult
     grounds_claim_entailment: CriticalQuestionResult
-    revised_qualifier_strength: QualifierStrength
 
 
 class ImplicitWarrantOutput(BaseModel):

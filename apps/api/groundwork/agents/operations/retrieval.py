@@ -9,13 +9,13 @@ from groundwork.repositories.search import SearchRepository
 from groundwork.services.search import component_search
 
 _SEARCH_DEPTH = 60
-_POOL_LIMIT = 24
+_POOL_LIMIT = 48
 _GROUPED_LIMIT = 12
-_PER_DOCUMENT_LIMIT = 5
+_PER_DOCUMENT_LIMIT = 12
 _ARGUMENT_LOAD_LIMIT = 80
 _MIN_EVIDENCE_WORDS = 8
 _EVIDENCE_TYPES: tuple[SearchResultKind, ...] = ("grounds", "backing", "rebuttal", "claim")
-_TYPE_QUOTA: dict[str, int] = {"grounds": 10, "rebuttal": 6, "claim": 6, "backing": 5}
+_TYPE_QUOTA: dict[str, int] = {"grounds": 20, "rebuttal": 12, "claim": 12, "backing": 10}
 _COMPONENT_RELATIONSHIPS: dict[str, str] = {
     "grounds": "grounds",
     "backing": "backings",

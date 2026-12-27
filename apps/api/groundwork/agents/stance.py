@@ -8,7 +8,7 @@ from groundwork_shared.llm import ChatModel, LlmMessage, ModelReplyError
 
 from groundwork.agents.parsing import extract_json_array, text_field
 
-_CLAIM_PREVIEW = 220
+_CANDIDATE_PREVIEW = 600
 _BATCH_SIZE = 8
 _MAX_PARALLEL_BATCHES = 4
 _ATTEMPTS = 2
@@ -114,7 +114,7 @@ async def _judge_batch(
         if not pending:
             break
         numbered = "\n".join(
-            f"{position}. {candidates[index].strip()[:_CLAIM_PREVIEW]}"
+            f"{position}. {candidates[index].strip()[:_CANDIDATE_PREVIEW]}"
             for position, index in enumerate(pending, start=1)
         )
         messages = [

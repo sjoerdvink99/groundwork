@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from groundwork_shared.entities import CorpusContext
 from groundwork_shared.enums import PipelineStage, RebuttalAddressed, ValidationStatus
 from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS, ChatModel
-from groundwork_shared.models import ArgumentModel, QualifierModel, WarrantModel
+from groundwork_shared.models import ArgumentModel, WarrantModel
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -103,12 +103,7 @@ def _apply_verification(
         warrant.validation_status = str(ValidationStatus.CONFIRMED)
 
 
-def _apply_critical_questions(
-    session,
-    warrant: WarrantModel,
-    argument: ArgumentModel,
-    result: CriticalQuestionsOutput,
-) -> None:
+def _apply_critical_questions(warrant: WarrantModel, result: CriticalQuestionsOutput) -> None:
     failed_issues = [
         issue
         for question in (
@@ -123,18 +118,6 @@ def _apply_critical_questions(
     if failed_issues and warrant.validation_status == ValidationStatus.CONFIRMED:
         warrant.reasoning_trace = (
             warrant.reasoning_trace + "\n\nCritical question failures: " + "; ".join(failed_issues)
-        )
-
-    qualifier = argument.qualifiers[0] if argument.qualifiers else None
-    if qualifier:
-        qualifier.strength = str(result.revised_qualifier_strength)
-    elif failed_issues:
-        session.add(
-            QualifierModel(
-                argument_id=argument.id,
-                text="Subject to logical constraints identified in critical review.",
-                strength=str(result.revised_qualifier_strength),
-            )
         )
 
 
@@ -190,7 +173,6 @@ async def verify_document(
                 selectinload(ArgumentModel.grounds),
                 selectinload(ArgumentModel.claims),
                 selectinload(ArgumentModel.rebuttals),
-                selectinload(ArgumentModel.qualifiers),
             )
             .where(ArgumentModel.id.in_(uuids))
         )
@@ -219,7 +201,7 @@ async def verify_document(
                 continue
             _apply_verification(warrant, argument, judgement.verification)
             if judgement.critical_questions is not None:
-                _apply_critical_questions(session, warrant, argument, judgement.critical_questions)
+                _apply_critical_questions(warrant, judgement.critical_questions)
             counter.count(f"warrants.{warrant.validation_status}", 1)
 
         await session.commit()

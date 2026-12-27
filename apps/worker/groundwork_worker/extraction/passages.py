@@ -31,6 +31,8 @@ _MIN_CLAIM_WORDS = 5
 
 
 def is_valid_argument(argument: ArgumentOutput, segment_text: str) -> bool:
+    if not argument.grounds:
+        return False
     claim_text = argument.claim.text.strip()
     if len(claim_text.split()) < _MIN_CLAIM_WORDS:
         return False
@@ -56,8 +58,9 @@ async def extract_prose(
     segments: list[Segment],
     corpus_context: CorpusContext | None,
     metrics: RunMetrics,
+    opening: str = "",
 ) -> Extraction:
-    prompt = build_extraction_prompt(segment.text, corpus_context, segment.section_path)
+    prompt = build_extraction_prompt(segment.text, corpus_context, segment.section_path, opening)
     output = await model.structured(as_messages(prompt), ToulminExtractionOutput)
     metrics.count("llm.extract_calls", 1)
     if output is None:

@@ -23,6 +23,7 @@ from groundwork_worker.extraction.table_evidence import attach_table, extract_ta
 from groundwork_worker.llm import extraction_model, gather_bounded, reasoning_model
 from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
+from groundwork_worker.prompts.context import document_opening
 from groundwork_worker.reporting import SilentReporter, StageReporter
 from groundwork_worker.tables import resolve_references
 
@@ -94,6 +95,7 @@ async def extract_document(
         progress.finish("no segments")
         return []
 
+    opening = document_opening([block.text for block in blocks])
     by_ordinal = {block.ordinal: block for block in blocks}
     captions = {
         segment.ordinal: table.caption
@@ -119,6 +121,7 @@ async def extract_document(
             segments,
             corpus_context,
             counter,
+            opening,
         ),
         on_result=lambda segment, _: progress.advance(segment.text[:80]),
     )
@@ -147,7 +150,7 @@ async def extract_document(
                 progress.advance(f"table attached to {attached} claims")
                 continue
         native = await extract_table_argument(
-            model, segment, table, by_ordinal, corpus_context, counter
+            model, segment, table, by_ordinal, corpus_context, counter, opening
         )
         if native:
             results = await store_extraction(

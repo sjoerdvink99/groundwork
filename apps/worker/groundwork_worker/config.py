@@ -9,7 +9,6 @@ class PipelineConfig(BaseModel):
     claude_model: str = "claude-sonnet-5-6"
     embedding_model: str = "nomic-embed-text"
     warrant_similarity_threshold: float = 0.75
-    relate_similarity_threshold: float = 0.8
     relate_confidence_threshold: float = 0.6
     hdbscan_min_cluster_size: int = 4
     cluster_umap_components: int = 10
@@ -32,7 +31,6 @@ class PipelineConfig(BaseModel):
             claude_model=os.getenv("CLAUDE_MODEL", "claude-sonnet-5-6"),
             embedding_model=os.getenv("OPENAI_EMBEDDING_MODEL", "nomic-embed-text"),
             warrant_similarity_threshold=float(os.getenv("WARRANT_SIMILARITY_THRESHOLD", "0.75")),
-            relate_similarity_threshold=float(os.getenv("RELATE_SIMILARITY_THRESHOLD", "0.8")),
             relate_confidence_threshold=float(os.getenv("RELATE_CONFIDENCE_THRESHOLD", "0.6")),
             hdbscan_min_cluster_size=int(os.getenv("HDBSCAN_MIN_CLUSTER_SIZE", "4")),
             cluster_umap_components=int(os.getenv("CLUSTER_UMAP_COMPONENTS", "10")),

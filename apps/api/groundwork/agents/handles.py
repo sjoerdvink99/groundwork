@@ -59,7 +59,11 @@ class HandleTable:
 def argument_text(argument: ArgumentModel) -> str:
     if argument.claims:
         return argument.claims[0].text
-    return argument.segment.text if argument.segment else ""
+    return argument.passage
+
+
+def _stated(subtype: str | None) -> str:
+    return f" ({subtype})" if subtype else ""
 
 
 def _preview(text: str) -> str:
@@ -116,16 +120,16 @@ def build_handle_table(arguments: list[ArgumentModel]) -> HandleTable:
 
         for ci, c in enumerate(arg.claims, start=1):
             h = register(f"{tag}.C{ci}" if ci > 1 else f"{tag}.C", c.id, "claim", c.text)
-            lines.append(f"{h} claim ({c.claim_type}): {_preview(c.text)}")
+            lines.append(f"{h} claim{_stated(c.claim_type)}: {_preview(c.text)}")
         for qi, q in enumerate(arg.qualifiers, start=1):
             h = register(f"{tag}.Q{qi}" if qi > 1 else f"{tag}.Q", q.id, "qualifier", q.text)
-            lines.append(f"{h} qualifier ({q.strength}): {_preview(q.text)}")
+            lines.append(f"{h} qualifier{_stated(q.strength)}: {_preview(q.text)}")
         for gi, g in enumerate(arg.grounds, start=1):
             h = register(f"{tag}.G{gi}", g.id, "grounds", g.text)
-            lines.append(f"{h} grounds ({g.grounds_type}): {_preview(g.text)}")
+            lines.append(f"{h} grounds{_stated(g.grounds_type)}: {_preview(g.text)}")
         for wi, w in enumerate(arg.warrants, start=1):
             h = register(f"{tag}.W{wi}" if wi > 1 else f"{tag}.W", w.id, "warrant", w.text)
-            lines.append(f"{h} warrant ({w.warrant_type}): {_preview(w.text)}")
+            lines.append(f"{h} warrant{_stated(w.warrant_type)}: {_preview(w.text)}")
         for bi, b in enumerate(arg.backings, start=1):
             h = register(f"{tag}.B{bi}", b.id, "backing", b.text)
             lines.append(f"{h} backing: {_preview(b.text)}")

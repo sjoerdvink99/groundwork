@@ -2,7 +2,14 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from qdrant_client.models import FieldCondition, Filter, FilterSelector, MatchAny, MatchValue
+from qdrant_client.models import (
+    FieldCondition,
+    Filter,
+    FilterSelector,
+    MatchAny,
+    MatchValue,
+    PointStruct,
+)
 
 from groundwork.config import settings
 from groundwork.infrastructure.qdrant import get_qdrant_client
@@ -31,6 +38,20 @@ class EmbeddingRepository:
             with_payload=True,
         )
         return [{"id": r.id, "score": r.score, "payload": r.payload} for r in response.points]
+
+    async def index(
+        self, component_id: uuid.UUID, vector: list[float], payload: dict[str, Any]
+    ) -> None:
+        await get_qdrant_client().upsert(
+            collection_name=settings.qdrant_components_collection,
+            points=[PointStruct(id=str(component_id), vector=vector, payload=payload)],
+        )
+
+    async def delete_components(self, component_ids: Sequence[uuid.UUID]) -> None:
+        await get_qdrant_client().delete(
+            collection_name=settings.qdrant_components_collection,
+            points_selector=[str(component_id) for component_id in component_ids],
+        )
 
     async def delete_document(self, document_id: uuid.UUID) -> None:
         await self._delete_where("document_id", document_id)

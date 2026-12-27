@@ -113,7 +113,7 @@ def compute_trace(
                 "argument_id": str(arg.id),
                 "claim_text": claim.text,
                 "warrant_text": warrant.text if warrant else "",
-                "warrant_type": warrant.warrant_type if warrant else "none",
+                "warrant_type": warrant.warrant_type if warrant else None,
                 "has_backing": len(arg.backings) > 0,
                 "roles": roles,
                 "linchpin_type": load_bearing[0]["type"] if load_bearing else None,
@@ -127,7 +127,7 @@ def _trace_section(chains: list[dict[str, Any]], table: HandleTable) -> str:
     for c in chains:
         tag = table.tag_for(UUID(c["argument_id"])) or c["argument_id"][:8]
         lines.append(
-            f"{tag}: grounds → warrant ({c['warrant_type']}) → claim; "
+            f"{tag}: grounds → warrant ({c['warrant_type'] or 'unstated'}) → claim; "
             f"backing={'yes' if c['has_backing'] else 'no'}; "
             f"roles: {', '.join(c['roles'])}; "
             f"linchpin={c['linchpin_type'] or 'none'}"

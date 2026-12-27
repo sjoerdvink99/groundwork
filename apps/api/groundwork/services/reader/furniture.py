@@ -26,7 +26,9 @@ def without_furniture(blocks: Sequence[ParsedBlock], quotes: Sequence[Quote]) ->
 
 
 def _is_quoted(block: ParsedBlock, quotes: Sequence[Quote]) -> bool:
-    return any(q.start < block.char_end and q.end > block.char_start for q in quotes)
+    return any(
+        block.char_start <= edge < block.char_end for q in quotes for edge in (q.start, q.end - 1)
+    )
 
 
 def _is_fragment(text: str) -> bool:

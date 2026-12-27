@@ -41,7 +41,7 @@ class ArgumentRepository:
                 selectinload(ArgumentModel.rebuttals),
                 selectinload(ArgumentModel.segment),
             )
-            .join(SegmentModel, ArgumentModel.segment_id == SegmentModel.id)
-            .order_by(SegmentModel.ordinal)
+            .outerjoin(SegmentModel, ArgumentModel.segment_id == SegmentModel.id)
+            .order_by(SegmentModel.ordinal, ArgumentModel.id)
         )
         return list(result.scalars().all())

@@ -15,6 +15,9 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, declared_attr, mapped_column, relationship
 
+from groundwork_shared.blocks import BoundingBox, ParsedBlock, TableData
+from groundwork_shared.enums import BlockKind
+
 
 class Base(DeclarativeBase):
     pass
@@ -32,6 +35,9 @@ class Provenance:
     quote: Mapped[str | None] = mapped_column(Text, nullable=True)
     quote_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quote_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    origin: Mapped[str] = mapped_column(
+        Text, nullable=False, default="extracted", server_default="extracted"
+    )
 
     @declared_attr
     def block_id(cls) -> Mapped[uuid.UUID | None]:  # noqa: N805
@@ -129,6 +135,21 @@ class DocumentBlockModel(Base):
 
     document: Mapped[DocumentModel] = relationship(back_populates="blocks")
 
+    @property
+    def parsed(self) -> ParsedBlock:
+        return ParsedBlock(
+            ordinal=self.ordinal,
+            kind=BlockKind(self.kind),
+            text=self.text,
+            section_path=self.section_path,
+            page_no=self.page_no,
+            bbox=BoundingBox.model_validate(self.bbox) if self.bbox else None,
+            char_start=self.char_start,
+            char_end=self.char_end,
+            self_ref=self.self_ref,
+            table=TableData.model_validate(self.table_data) if self.table_data else None,
+        )
+
 
 class SegmentModel(Base):
     __tablename__ = "segments"
@@ -162,8 +183,8 @@ class ArgumentModel(Base):
     corpus_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("corpora.id", ondelete="CASCADE"), nullable=False
     )
-    segment_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("segments.id", ondelete="CASCADE"), nullable=False
+    segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("segments.id", ondelete="CASCADE"), nullable=True
     )
     claim_key: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
@@ -172,7 +193,7 @@ class ArgumentModel(Base):
 
     document: Mapped[DocumentModel] = relationship(back_populates="arguments")
     corpus: Mapped[CorpusModel] = relationship(back_populates="arguments")
-    segment: Mapped[SegmentModel] = relationship(back_populates="arguments")
+    segment: Mapped[SegmentModel | None] = relationship(back_populates="arguments")
     claims: Mapped[list["ClaimModel"]] = relationship(
         back_populates="argument", cascade="all, delete-orphan"
     )
@@ -192,6 +213,21 @@ class ArgumentModel(Base):
         back_populates="argument", cascade="all, delete-orphan"
     )
 
+    @property
+    def span(self) -> tuple[int, int] | None:
+        if self.segment:
+            return self.segment.char_start, self.segment.char_end
+        quoted = next((c for c in self.claims if c.quote_start is not None), None)
+        if quoted is None or quoted.quote_start is None or quoted.quote_end is None:
+            return None
+        return quoted.quote_start, quoted.quote_end
+
+    @property
+    def passage(self) -> str:
+        if self.segment:
+            return self.segment.text
+        return next((claim.quote for claim in self.claims if claim.quote), "")
+
 
 class ClaimModel(Provenance, Base):
     __tablename__ = "claims"
@@ -201,7 +237,7 @@ class ClaimModel(Provenance, Base):
         UUID(as_uuid=True), ForeignKey("arguments.id", ondelete="CASCADE"), nullable=False
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
-    claim_type: Mapped[str] = mapped_column(Text, nullable=False)
+    claim_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     topic_cluster_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("topic_clusters.id", ondelete="SET NULL"), nullable=True
     )
@@ -224,7 +260,7 @@ class QualifierModel(Provenance, Base):
         UUID(as_uuid=True), ForeignKey("arguments.id", ondelete="CASCADE"), nullable=False
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
-    strength: Mapped[str] = mapped_column(Text, nullable=False)
+    strength: Mapped[str | None] = mapped_column(Text, nullable=True)
     projection_x: Mapped[float | None] = mapped_column(REAL, nullable=True)
     projection_y: Mapped[float | None] = mapped_column(REAL, nullable=True)
 
@@ -239,7 +275,7 @@ class GroundsModel(Provenance, Base):
         UUID(as_uuid=True), ForeignKey("arguments.id", ondelete="CASCADE"), nullable=False
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
-    grounds_type: Mapped[str] = mapped_column(Text, nullable=False)
+    grounds_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_grounded: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     supporting_passages: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default="[]"
@@ -262,7 +298,7 @@ class WarrantModel(Provenance, Base):
         UUID(as_uuid=True), ForeignKey("arguments.id", ondelete="CASCADE"), nullable=False
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
-    warrant_type: Mapped[str] = mapped_column(Text, nullable=False)
+    warrant_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     reasoning_trace: Mapped[str] = mapped_column(Text, nullable=False, default="")
     extraction_method: Mapped[str] = mapped_column(Text, nullable=False, default="inferred")
     validation_status: Mapped[str] = mapped_column(Text, nullable=False, default="pending")

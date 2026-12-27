@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 import tempfile
+from base64 import b64encode
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, asynccontextmanager
 from typing import Any
@@ -40,6 +41,7 @@ _ISOLATION_FLAGS = (
     "stream-json",
     "--verbose",
 )
+_IMAGE_FLAGS = ("--input-format", "stream-json")
 _PARTIAL_FLAGS = ("--include-partial-messages",)
 _SAFEGUARD_FALLBACK = "model_refusal_fallback"
 _UNUSABLE_STRUCTURE = "error_max_structured_output_retries"
@@ -59,6 +61,27 @@ def _subscription_env() -> dict[str, str]:
 
 def _joined(messages: list[LlmMessage], role: str) -> str:
     return "\n\n".join(message.content for message in messages if message.role == role)
+
+
+def _user_input(messages: list[LlmMessage]) -> str:
+    text = _joined(messages, "user")
+    images = [image for message in messages for image in message.images]
+    if not images:
+        return text
+    pictures = [
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": "image/png",
+                "data": b64encode(image).decode(),
+            },
+        }
+        for image in images
+    ]
+    content = [*pictures, {"type": "text", "text": text}]
+    message = {"type": "user", "message": {"role": "user", "content": content}}
+    return json.dumps(message) + "\n"
 
 
 def _failure(result: dict[str, Any]) -> ModelError:
@@ -90,6 +113,10 @@ class ClaudeChatModel:
         self._slots: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
             WeakKeyDictionary()
         )
+
+    @property
+    def reads_images(self) -> bool:
+        return True
 
     def _slot(self) -> asyncio.Semaphore:
         loop = asyncio.get_running_loop()
@@ -134,9 +161,11 @@ class ClaudeChatModel:
         self, messages: list[LlmMessage], flags: tuple[str, ...]
     ) -> AsyncGenerator[dict[str, Any], None]:
         answered_by = self._model
+        if any(message.images for message in messages):
+            flags = (*flags, *_IMAGE_FLAGS)
         async with self._process(messages, flags) as process:
             assert process.stdin and process.stdout
-            process.stdin.write(_joined(messages, "user").encode())
+            process.stdin.write(_user_input(messages).encode())
             process.stdin.close()
             async for line in process.stdout:
                 if not line.startswith(b"{"):

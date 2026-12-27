@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Corpus, CorpusContext, Document, DocumentReader } from "@/lib/types";
+import type {
+  Corpus,
+  CorpusContext,
+  Document,
+  DocumentReader,
+  Label,
+  LabelRequest,
+} from "@/lib/types";
 import { BASE, fetchDelete, fetchJson } from "@/lib/fetch";
 
 export function useCorpora() {
@@ -69,6 +76,44 @@ export function useDocumentReader(documentId: string | null) {
 
 export function figureUrl(documentId: string, ordinal: number): string {
   return `${BASE}/documents/${documentId}/figures/${ordinal}`;
+}
+
+function useLabelChange<Input, Result>(
+  corpusId: string,
+  documentId: string,
+  mutationFn: (input: Input) => Promise<Result>,
+) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () =>
+      Promise.all(
+        [
+          ["document-reader", documentId],
+          ["argument-graph", corpusId],
+          ["argument"],
+          ["corpus-search", corpusId],
+          ["documents", corpusId],
+          ["substrate-locate", corpusId],
+        ].map((queryKey) => qc.invalidateQueries({ queryKey })),
+      ),
+  });
+}
+
+export function useAddLabel(corpusId: string, documentId: string) {
+  return useLabelChange(corpusId, documentId, (label: LabelRequest) =>
+    fetchJson<Label>(`${BASE}/documents/${documentId}/annotations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(label),
+    }),
+  );
+}
+
+export function useRemoveLabel(corpusId: string, documentId: string) {
+  return useLabelChange(corpusId, documentId, (componentId: string) =>
+    fetchDelete(`${BASE}/annotations/${componentId}`),
+  );
 }
 
 export function useUploadDocument(corpusId: string) {

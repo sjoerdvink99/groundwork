@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 
 from groundwork_shared.blocks import BLOCK_SEPARATOR, ParsedBlock
 from groundwork_shared.enums import BlockKind, SegmentKind
+from groundwork_shared.figures import Figure, find_figures
 
 MIN_SEGMENT_WORDS = 25
 TARGET_SEGMENT_WORDS = 260
@@ -129,7 +130,17 @@ def segment_blocks(blocks: list[ParsedBlock]) -> SegmentationReport:
             segments.append(chunk)
         pending.clear()
 
+    figures = [figure for figure in find_figures(blocks) if figure.label]
+    figure_at = {figure.anchor.ordinal: figure for figure in figures}
+    figure_parts = {ordinal for figure in figures for ordinal in figure.ordinals}
+
     for block in blocks:
+        if figure := figure_at.get(block.ordinal):
+            flush()
+            segments.append(_from_figure(figure, len(segments)))
+        if block.ordinal in figure_parts:
+            continue
+
         if is_boilerplate(block.section_path):
             flush()
             skipped_boilerplate += 1
@@ -209,6 +220,19 @@ def _from_blocks(blocks: list[ParsedBlock]) -> Segment:
         char_end=blocks[-1].char_end,
         section_path=blocks[0].section_path,
         block_ordinals=[block.ordinal for block in blocks],
+    )
+
+
+def _from_figure(figure: Figure, ordinal: int) -> Segment:
+    label, *rest = figure.captions
+    return Segment(
+        ordinal=ordinal,
+        kind=SegmentKind.FIGURE,
+        text=label.text,
+        char_start=label.char_start,
+        char_end=label.char_end,
+        section_path=label.section_path,
+        block_ordinals=[label.ordinal, *(block.ordinal for block in rest)],
     )
 
 

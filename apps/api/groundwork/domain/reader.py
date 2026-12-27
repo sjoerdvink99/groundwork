@@ -1,6 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
+from groundwork_shared.enums import ComponentOrigin
 from groundwork_shared.grammar import NodeKind
 from pydantic import BaseModel, Field
 
@@ -11,8 +12,14 @@ class Mark(BaseModel):
     end: int
 
 
+class SourceRun(BaseModel):
+    at: int
+    offset: int
+
+
 class MarkedText(BaseModel):
     text: str
+    source: list[SourceRun] = Field(default_factory=list)
     marks: list[Mark] = Field(default_factory=list)
 
 
@@ -62,6 +69,7 @@ class FigureElement(_Element):
     ordinal: int
     aspect_ratio: float | None
     caption: MarkedText
+    component_ids: list[UUID]
 
 
 class FootnotesElement(_Element):
@@ -86,15 +94,31 @@ ReaderElement = Annotated[
 ]
 
 
+def texts_of(element: ReaderElement) -> list[MarkedText]:
+    match element:
+        case ListElement() | FootnotesElement():
+            return element.items
+        case TableElement():
+            cells = [cell.content for row in (*element.header, *element.rows) for cell in row.cells]
+            return [element.caption, *cells] if element.caption else cells
+        case FigureElement():
+            return [element.caption]
+        case _:
+            return [element.content]
+
+
 class ReaderComponent(BaseModel):
     id: UUID
     argument_id: UUID
     component_type: NodeKind
+    origin: ComponentOrigin
     text: str
 
 
 class ReaderPassage(BaseModel):
     argument_id: UUID
+    claim: str
+    has_warrant: bool
     start: int
     end: int
 

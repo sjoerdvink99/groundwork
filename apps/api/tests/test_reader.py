@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import replace
 
 import pytest
 from groundwork.domain.reader import (
@@ -12,8 +13,7 @@ from groundwork.domain.reader import (
     TableElement,
 )
 from groundwork.services.reader.composition import compose
-from groundwork.services.reader.figures import find_figures
-from groundwork.services.reader.source_text import Quote, clean, letters_of
+from groundwork.services.reader.source_text import Quote, clean, join_marked, letters_of
 from groundwork_shared.blocks import BoundingBox, ParsedBlock, TableData, assemble_text
 from groundwork_shared.enums import BlockKind
 
@@ -289,6 +289,16 @@ def figures_in(blocks: list[ParsedBlock], *quotes: Quote) -> list[FigureElement]
     return [e for e in elements if isinstance(e, FigureElement)]
 
 
+def test_a_reading_of_a_figure_is_listed_under_it_and_not_marked_in_the_caption():
+    caption = "Fig. 2 | Survival by group."
+    blocks = document(block(BlockKind.CAPTION, caption, bbox=box(40, 190, 295, 30)))
+    reading = replace(quote(blocks, caption), reads_figure=True)
+    [figure] = figures_in(blocks, reading, quote(blocks, "Survival"))
+
+    assert figure.component_ids == [reading.component_id]
+    assert marked_words(figure.caption) == ["Survival"]
+
+
 def test_a_caption_split_over_blocks_becomes_one_caption_in_order():
     blocks = document(
         block(BlockKind.PICTURE, "over three days.", bbox=box(100, 740, 480, 380)),
@@ -302,42 +312,12 @@ def test_a_caption_split_over_blocks_becomes_one_caption_in_order():
     assert figure.aspect_ratio == pytest.approx(380 / 360)
 
 
-def test_a_figure_without_a_picture_uses_the_space_above_its_caption():
-    blocks = document(
-        text("The text above ends here.", bbox=box(40, 740, 295, 520)),
-        text("a", bbox=box(42, 500, 48, 492)),
-        block(BlockKind.CAPTION, "Figure 3 | Response.", bbox=box(40, 190, 295, 30)),
-    )
-    [figure] = find_figures(blocks)
-    assert figure.region == box(40, 520, 295, 190)
-
-
 def test_a_caption_without_space_above_has_no_image():
     blocks = document(
         text("Body text.", bbox=box(40, 740, 295, 200)),
         block(BlockKind.CAPTION, "Fig. 4 | Next page.", bbox=box(40, 190, 295, 30)),
     )
     assert figures_in(blocks)[0].aspect_ratio is None
-
-
-def test_a_figure_beside_its_caption_uses_the_space_next_to_it():
-    blocks = document(
-        text("The left column.", bbox=box(40, 740, 296, 261)),
-        text("The right column.", bbox=box(306, 740, 563, 551)),
-        block(BlockKind.CAPTION, "Fig. 4 | Targeting.", bbox=box(40, 233, 288, 46)),
-    )
-    [figure] = find_figures(blocks)
-    assert figure.region == box(296, 551, 563, 46)
-
-
-def test_panel_letters_extend_a_picture_that_is_only_one_panel():
-    blocks = document(
-        text("a", bbox=box(306, 561, 314, 556)),
-        table(TRIAL).model_copy(update={"bbox": box(438, 371, 558, 307)}),
-        block(BlockKind.PICTURE, "Figure 1 | Evolution.", bbox=box(321, 280, 536, 202)),
-    )
-    [figure] = find_figures(blocks)
-    assert figure.region == box(306, 561, 558, 202)
 
 
 def test_two_figures_on_a_page_stay_apart():
@@ -359,3 +339,39 @@ def test_unreadable_symbols_are_not_a_caption():
 @pytest.mark.parametrize("value", ["Fig. 4). We confirmed this.", "s/ Joshua Salzman"])
 def test_a_mislabelled_caption_is_read_as_text(value: str):
     assert kinds(compose(document(block(BlockKind.CAPTION, value)), [])) == ["paragraph"]
+
+
+def test_every_character_leads_back_to_its_place_in_the_document():
+    blocks = document(text("First  part\x02 of"), text("the sentence."))
+    content = clean(blocks[1].text, blocks[1].char_start).marked([])
+    assert [(run.at, run.offset) for run in content.source] == [(0, blocks[1].char_start)]
+
+    raw = clean("First  part\x02 of", 100).marked([])
+    assert raw.text == "First part of"
+    for index, char in enumerate(raw.text):
+        run = [r for r in raw.source if r.at <= index][-1]
+        if char != " ":
+            assert "First  part\x02 of"[run.offset + index - run.at - 100] == char
+
+
+def test_a_joined_caption_keeps_the_place_of_each_part():
+    joined = join_marked([clean("one", 50).marked([]), clean("two", 10).marked([])])
+    assert joined.text == "one two"
+    assert [(run.at, run.offset) for run in joined.source] == [(0, 50), (4, 10)]
+
+
+def test_a_quote_across_a_page_header_does_not_bring_the_header_back():
+    header = "Journal of Tests"
+    blocks = document(
+        *[
+            block(kind, value, page_no=page, bbox=box(40, top, 300, top - 20))
+            for page in range(1, 4)
+            for kind, value, top in (
+                (BlockKind.TEXT, header, 780),
+                (BlockKind.TEXT, f"body text of page {page} goes on", 700),
+                (BlockKind.TEXT, "last line of the page", 100),
+            )
+        ]
+    )
+    whole = Quote(uuid.uuid4(), blocks[1].char_start, blocks[7].char_end)
+    assert header not in [e.content.text for e in compose(blocks, [whole]) if e.kind == "paragraph"]

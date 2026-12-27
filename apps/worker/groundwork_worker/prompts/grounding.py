@@ -4,12 +4,19 @@ from groundwork_shared.entities import CorpusContext
 
 from groundwork_worker.prompts.context import opening_block, with_context
 
+_FIGURE_RULE = (
+    "\n\nThe figure that the source text describes is attached and is part of the source. A value "
+    "printed in the figure counts as stated. A value that can only be estimated from a curve, a "
+    "bar, or an axis does not count, and a statement that gives one is not grounded."
+)
+
 
 def build_grounding_prompt(
     grounds_text: str,
     source_text: str,
     context: CorpusContext | None = None,
     opening: str = "",
+    has_figure: bool = False,
 ) -> dict[str, str]:
     return {
         "system": with_context(
@@ -23,7 +30,7 @@ def build_grounding_prompt(
             "is inaccurate or inverted, set is_grounded to false, set quantitative_check_passed "
             "to false, and note the discrepancy in reasoning.\n\n"
             "The document opening only confirms what a name or abbreviation refers to. Every "
-            "finding must be in the source text.",
+            "finding must be in the source text." + (_FIGURE_RULE if has_figure else ""),
         ),
         "user": (
             f"{opening_block(opening)}\n\n"

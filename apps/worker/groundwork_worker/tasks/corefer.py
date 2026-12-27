@@ -5,7 +5,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 import numpy as np
-from groundwork_shared.enums import PipelineStage, RelationSource
+from groundwork_shared.enums import ComponentOrigin, PipelineStage, RelationSource
 from groundwork_shared.llm import ChatModel
 from groundwork_shared.models import (
     ArgumentModel,
@@ -18,7 +18,7 @@ from groundwork_shared.models import (
     SegmentModel,
     WarrantModel,
 )
-from sqlalchemy import case, delete, literal, null, select, update
+from sqlalchemy import case, delete, func, literal, null, select, update
 from sqlalchemy.dialects import postgresql
 
 from groundwork_worker._db import get_session
@@ -37,6 +37,8 @@ from groundwork_worker.prompts.schemas import ClaimIdentityOutput
 from groundwork_worker.reporting import SilentReporter, StageReporter
 
 logger = logging.getLogger(__name__)
+
+_KEPT = -1
 
 
 @dataclass
@@ -135,6 +137,8 @@ async def _candidate_pairs(corpus_id: str, config: PipelineConfig) -> list[_Cand
                     continue
                 if profile[right][0] < profile[left][0]:
                     left, right = right, left
+                if profile[right][0] == _KEPT:
+                    continue
                 scored.append(
                     (
                         score,
@@ -154,8 +158,12 @@ async def _candidate_pairs(corpus_id: str, config: PipelineConfig) -> list[_Cand
 async def _argument_profile(corpus_id: str) -> dict[uuid.UUID, tuple[int, str]]:
     async with get_session() as session:
         result = await session.execute(
-            select(ArgumentModel.id, SegmentModel.ordinal, ClaimModel.text)
-            .join(SegmentModel, ArgumentModel.segment_id == SegmentModel.id)
+            select(
+                ArgumentModel.id,
+                func.coalesce(SegmentModel.ordinal, _KEPT),
+                ClaimModel.text,
+            )
+            .outerjoin(SegmentModel, ArgumentModel.segment_id == SegmentModel.id)
             .join(ClaimModel, ClaimModel.argument_id == ArgumentModel.id)
             .where(ArgumentModel.corpus_id == uuid.UUID(corpus_id))
         )
@@ -205,6 +213,14 @@ async def _merge(candidate: _Candidate) -> None:
             ),
         ]
 
+        await session.execute(
+            update(WarrantModel)
+            .where(
+                WarrantModel.argument_id == candidate.duplicate,
+                WarrantModel.origin == ComponentOrigin.ANNOTATED,
+            )
+            .values(argument_id=candidate.survivor)
+        )
         warrant_id = await _adopt_warrant(session, candidate)
         retired_warrants = await session.scalars(
             select(WarrantModel.id).where(WarrantModel.argument_id == candidate.duplicate)

@@ -188,8 +188,7 @@ deployment. Details in `deployment/README.md`.
   `document_blocks` into typed elements (`domain/reader.py`) on every read and stores nothing.
   `furniture` drops running headers and stray symbols but never quoted text, `arrangement` joins
   paragraphs split by a page or a float, `headings` infers levels (docling gives every PDF heading
-  level 1), and `tables` reads the markdown back into cells. `figures` pairs a caption with its picture
-  by position, joins split captions, and finds the page region when docling stored no picture. `SourceText` keeps the stored offset of
+  level 1), and `tables` reads the markdown back into cells. `SourceText` keeps the stored offset of
   every character, so quotes still land after the text is cleaned. All text, including table cells, is a
   `MarkedText`. The web app (`features/sources/reader/`) only renders. New clean-up rules belong here
   and not in the pipeline, because changing block text moves every stored quote.
@@ -201,6 +200,20 @@ deployment. Details in `deployment/README.md`.
   `quote`, and `table_data` (markdown, caption, footnotes, dimensions, truncation). Referenced tables
   attach to the claims of the prose that cites them after a bears-on-claim adjudication; unreferenced
   tables get a table-native extraction. The grammar stays six kinds plus `theme`.
+- **Figures are evidence too**, as `grounds_type = figure`. `groundwork_shared/figures.py` finds each
+  figure, its captions and its page region, for both the reader and the pipeline. Only a figure with a
+  label ("Fig. 2") becomes a `SegmentKind.FIGURE` segment. The model sees the cropped image
+  (`LlmMessage.images`); a model without vision (`reads_images` is false for local models) gets the
+  caption only. `text` is the reading and `quote` the verbatim caption. The model reports printed
+  numbers and never estimates one from a curve, and the ground check sees the same image.
+- **Tables and figures share one path** (`extraction/exhibits.py`): attach to the claims of the prose
+  that cites them (`references.py`), otherwise extract an argument from the exhibit itself.
+- **The corpus has an extracted layer and an annotated layer.** `origin` on every component says which.
+  An analyst labels text in the reader (`services/annotation.py`, `features/sources/reader/useLabelling.ts`).
+  Labels only add, and only labels can be removed. An annotated claim opens an argument with no
+  segment, so `Argument.segment_id` is nullable, and subtypes nobody stated are NULL. A new extraction
+  keeps labels and anchors them again (`extraction/annotations.py`); `corefer` never drops them.
+- **`groundwork_shared/components.py` defines what is indexed** in Qdrant, for the worker and the API.
 - **Extraction cost estimate**: `documents.char_count` is captured at upload (the cheap measure path
   runs on the bytes already in hand), and `GET /corpora/{id}/extraction-estimate` models the
   pipeline's call profile into a **low/high dollar range** — never a single figure, because segment

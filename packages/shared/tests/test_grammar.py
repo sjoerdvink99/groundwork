@@ -17,6 +17,7 @@ from groundwork_shared.grammar import (
     Proposal,
     ProposalLink,
     admissible_relations,
+    annotation_target,
     check_well_formed,
     infer_relation,
     structural_target,
@@ -82,6 +83,15 @@ def test_structural_target_is_unique_per_kind():
     assert structural_target(NodeKind.GROUNDS) == NodeKind.CLAIM
     assert structural_target(NodeKind.REBUTTAL) is None
     assert structural_target(NodeKind.CLAIM) is None
+
+
+def test_an_annotation_attaches_where_the_grammar_admits_it():
+    assert annotation_target(NodeKind.CLAIM) is None
+    assert annotation_target(NodeKind.BACKING) == NodeKind.WARRANT
+    for kind in COMPONENT_KINDS:
+        target = annotation_target(kind)
+        if target is not None:
+            assert admissible_relations(kind, target)
 
 
 def test_valid_proposal_passes():

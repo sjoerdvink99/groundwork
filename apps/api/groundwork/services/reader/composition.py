@@ -5,6 +5,7 @@ from operator import add
 
 from groundwork_shared.blocks import ParsedBlock
 from groundwork_shared.enums import BlockKind
+from groundwork_shared.figures import Figure, find_figures
 
 from groundwork.domain.reader import (
     FigureElement,
@@ -17,7 +18,6 @@ from groundwork.domain.reader import (
     ReaderElement,
 )
 from groundwork.services.reader.arrangement import arrange, place_side_labels
-from groundwork.services.reader.figures import Figure, find_figures
 from groundwork.services.reader.furniture import without_furniture
 from groundwork.services.reader.headings import heading_levels
 from groundwork.services.reader.source_text import (
@@ -109,12 +109,17 @@ class _Composer:
 
     def _figure(self, figure: Figure) -> FigureElement:
         region = figure.region if self._printed else None
+        readings = [q for q in self._quotes if q.reads_figure and _touches(q, figure.captions)]
+        quotes = [q for q in self._quotes if q not in readings]
         return FigureElement(
             start=figure.anchor.char_start,
             page=figure.anchor.page_no,
             ordinal=figure.anchor.ordinal,
             aspect_ratio=region.width / region.height if region else None,
-            caption=join_marked([self._marked(caption) for caption in figure.captions]),
+            component_ids=[quote.component_id for quote in readings],
+            caption=join_marked(
+                [self._source(caption).marked(quotes) for caption in figure.captions]
+            ),
         )
 
     def _marked(self, block: ParsedBlock) -> MarkedText:
@@ -127,3 +132,7 @@ class _Composer:
         if block.page_no is None or block.page_no > len(self._printed):
             return None
         return self._printed[block.page_no - 1]
+
+
+def _touches(quote: Quote, blocks: Sequence[ParsedBlock]) -> bool:
+    return any(quote.start < block.char_end and quote.end > block.char_start for block in blocks)

@@ -6,6 +6,7 @@ export interface ReaderContextValue {
   components: Map<string, ReaderComponent>;
   hiddenKinds: ReadonlySet<ToulminComponentType>;
   colorOf: (component: ReaderComponent) => string;
+  openLabel: (component: ReaderComponent, mark: HTMLElement) => void;
 }
 
 export const ReaderContext = createContext<ReaderContextValue | null>(null);

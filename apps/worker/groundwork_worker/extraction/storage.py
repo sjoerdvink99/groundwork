@@ -1,7 +1,7 @@
-import hashlib
 import logging
 import uuid
 
+from groundwork_shared.components import claim_key
 from groundwork_shared.enums import (
     ExtractionMethod,
     GroundsType,
@@ -42,24 +42,20 @@ from groundwork_worker.quotes import locate
 logger = logging.getLogger(__name__)
 
 
-def _anchor_quote(segment: Segment, blocks: list[Block], quote: str | None) -> tuple[Anchor, bool]:
+def anchor_quote(segment: Segment, blocks: list[Block], quote: str | None) -> tuple[Anchor, bool]:
     if not quote or not quote.strip():
         return Anchor(), False
-    found = locate(segment.text, quote)
-    if found is None:
-        return Anchor(), True
-    start = segment.char_start + found[0]
-    end = segment.char_start + found[1]
-    return Anchor(
-        quote=segment.text[found[0] : found[1]],
-        start=start,
-        end=end,
-        block_id=block_at(blocks, start),
-    ), False
-
-
-def claim_key(claim_text: str) -> str:
-    return hashlib.sha256(" ".join(claim_text.lower().split()).encode()).hexdigest()[:32]
+    parts = [block for block in blocks if block.ordinal in segment.block_ids]
+    for passage in (segment, *parts):
+        if found := locate(passage.text, quote):
+            start = passage.char_start + found[0]
+            return Anchor(
+                quote=passage.text[found[0] : found[1]],
+                start=start,
+                end=passage.char_start + found[1],
+                block_id=block_at(blocks, start),
+            ), False
+    return Anchor(), True
 
 
 def backing_source(backing: BackingOutput, document_year: int | None) -> RelationSource:
@@ -114,7 +110,7 @@ async def store_extraction(
     )
 
     def anchor(quote: str | None) -> Anchor:
-        found, missed = _anchor_quote(segment, blocks, quote)
+        found, missed = anchor_quote(segment, blocks, quote)
         if missed:
             metrics.count("quotes.unlocatable", 1)
             logger.debug("quote_not_located", extra={"segment": str(segment.id)})

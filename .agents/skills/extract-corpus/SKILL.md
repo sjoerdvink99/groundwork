@@ -110,6 +110,7 @@ Fix a fault that appears more than once where it starts, then run the same docum
 | Wrong topic or missing arguments | `--focus`, then `--instructions` |
 | Claims, grounds, qualifiers, rebuttals | `prompts/extraction.py`, and the domain examples in `prompts/use_cases.py` |
 | Claims from tables | `prompts/tables.py` |
+| Claims from figures | `prompts/figures.py` |
 | Rewritten warrants | `prompts/verification.py` |
 
 Write general rules, never rules about one paper. Change a prompt only with the user's approval,

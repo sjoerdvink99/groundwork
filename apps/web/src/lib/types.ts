@@ -26,7 +26,8 @@ export type GroundsType =
   | "experimental"
   | "theoretical"
   | "anecdotal"
-  | "tabular";
+  | "tabular"
+  | "figure";
 type RebuttalType = "undercutting" | "rebutting" | "undermining";
 export type ValidationStatus = "pending" | "confirmed" | "modified" | "rejected";
 export type RelationSource = "same_doc" | "corpus" | "external";
@@ -81,11 +82,14 @@ export interface Document {
   argument_spans: ArgumentSpan[];
 }
 
+export type ComponentOrigin = "extracted" | "annotated";
+
 export interface Claim {
   id: string;
+  origin: ComponentOrigin;
   argument_id: string;
   text: string;
-  claim_type: ClaimType;
+  claim_type: ClaimType | null;
   topic_cluster_id: string | null;
   quote: string | null;
   valid_from: string | null;
@@ -94,9 +98,10 @@ export interface Claim {
 
 export interface Warrant {
   id: string;
+  origin: ComponentOrigin;
   argument_id: string;
   text: string;
-  warrant_type: WarrantType;
+  warrant_type: WarrantType | null;
   reasoning_trace: string;
   extraction_method: ExtractionMethod;
   validation_status: ValidationStatus;
@@ -118,9 +123,10 @@ export interface TableData {
 
 export interface Grounds {
   id: string;
+  origin: ComponentOrigin;
   argument_id: string;
   text: string;
-  grounds_type: GroundsType;
+  grounds_type: GroundsType | null;
   is_grounded: boolean | null;
   quote: string | null;
   table: TableData | null;
@@ -130,6 +136,7 @@ export interface Grounds {
 
 export interface Backing {
   id: string;
+  origin: ComponentOrigin;
   argument_id: string;
   warrant_id: string | null;
   text: string;
@@ -143,6 +150,7 @@ export interface Backing {
 
 export interface Rebuttal {
   id: string;
+  origin: ComponentOrigin;
   argument_id: string;
   text: string;
   rebuttal_type: RebuttalType;
@@ -155,9 +163,10 @@ export interface Rebuttal {
 
 export interface Qualifier {
   id: string;
+  origin: ComponentOrigin;
   argument_id: string;
   text: string;
-  strength: QualifierStrength;
+  strength: QualifierStrength | null;
   quote: string | null;
 }
 
@@ -175,9 +184,9 @@ export interface Argument {
 export interface ArgumentDetail {
   argument: Argument;
   claim: Claim | null;
-  qualifier: Qualifier | null;
+  qualifiers: Qualifier[];
   grounds: Grounds[];
-  warrant: Warrant | null;
+  warrants: Warrant[];
   backings: Backing[];
   rebuttals: Rebuttal[];
   document: Document | null;
@@ -255,6 +264,7 @@ export type ToulminEdgeType = EdgeKind;
 
 export interface ToulminComponentNode {
   id: string;
+  origin?: ComponentOrigin;
   component_type: ToulminComponentType;
   text: string;
   argument_id: string;
@@ -298,8 +308,14 @@ export interface Mark {
   end: number;
 }
 
+export interface SourceRun {
+  at: number;
+  offset: number;
+}
+
 export interface MarkedText {
   text: string;
+  source: SourceRun[];
   marks: Mark[];
 }
 
@@ -343,6 +359,7 @@ export interface FigureElement extends ReaderElementBase {
   kind: "figure";
   ordinal: number;
   aspect_ratio: number | null;
+  component_ids: string[];
   caption: MarkedText;
 }
 
@@ -369,7 +386,25 @@ export interface ReaderComponent {
   id: string;
   argument_id: string;
   component_type: ToulminComponentType;
+  origin: ComponentOrigin;
   text: string;
+}
+
+export interface ReaderPassage extends ArgumentSpan {
+  claim: string;
+  has_warrant: boolean;
+}
+
+export interface LabelRequest {
+  kind: ToulminComponentType;
+  start: number;
+  end: number;
+  argument_id: string | null;
+}
+
+export interface Label {
+  id: string;
+  argument_id: string;
 }
 
 export interface DocumentReader {
@@ -377,7 +412,7 @@ export interface DocumentReader {
   extent: number;
   elements: ReaderElement[];
   components: ReaderComponent[];
-  passages: ArgumentSpan[];
+  passages: ReaderPassage[];
 }
 
 interface MessageDeltaPayload {
@@ -424,7 +459,7 @@ export type TraceChain = {
   argument_id: string;
   claim_text: string;
   warrant_text: string;
-  warrant_type: string;
+  warrant_type: string | null;
   has_backing: boolean;
   roles: string[];
   linchpin_type: string | null;

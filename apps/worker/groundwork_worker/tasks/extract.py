@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 
 from groundwork_shared.enums import (
     PipelineStage,
@@ -15,17 +16,21 @@ from groundwork_worker.extraction.document import (
     load_blocks,
     load_document_year,
     load_segments,
-    table_of,
 )
+from groundwork_worker.extraction.exhibits import (
+    attach_exhibit,
+    collect_exhibits,
+    extract_exhibit_argument,
+)
+from groundwork_worker.extraction.figures import load_figures
 from groundwork_worker.extraction.passages import extract_prose
 from groundwork_worker.extraction.storage import store_extraction
-from groundwork_worker.extraction.table_evidence import attach_table, extract_table_argument
 from groundwork_worker.llm import extraction_model, gather_bounded, reasoning_model
 from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.progress import RedisReporter, mark_stage
 from groundwork_worker.prompts.context import document_opening
+from groundwork_worker.references import resolve_references
 from groundwork_worker.reporting import SilentReporter, StageReporter
-from groundwork_worker.tables import resolve_references
 
 
 @celery_app.task(
@@ -97,17 +102,14 @@ async def extract_document(
 
     opening = document_opening([block.text for block in blocks])
     by_ordinal = {block.ordinal: block for block in blocks}
-    captions = {
-        segment.ordinal: table.caption
-        for segment in segments
-        if segment.kind is not SegmentKind.PROSE and (table := table_of(segment, by_ordinal))
-    }
-    links = resolve_references(segments, captions)
+    has_figures = any(segment.kind is SegmentKind.FIGURE for segment in segments)
+    figures = await load_figures(uuid.UUID(document_id)) if has_figures else {}
+    exhibits = collect_exhibits(segments, by_ordinal, figures, model.reads_images)
+    links = resolve_references(segments, {e.segment.ordinal: e.caption for e in exhibits})
 
     prose = [segment for segment in segments if segment.kind is SegmentKind.PROSE]
-    evidence = [segment for segment in segments if segment.kind is not SegmentKind.PROSE]
 
-    progress.start("extract", len(prose) + len(evidence))
+    progress.start("extract", len(prose) + len(exhibits))
     stored: dict[int, list[StoredArgument]] = {}
 
     extractions = await gather_bounded(
@@ -133,33 +135,28 @@ async def extract_document(
         if results:
             stored[extraction.segment.ordinal] = results
 
-    for segment in evidence:
-        table = table_of(segment, by_ordinal)
-        if table is None:
-            progress.advance("no table data")
-            continue
-        candidates = [
-            item for ordinal in links.get(segment.ordinal, []) for item in stored.get(ordinal, [])
-        ]
+    for exhibit in exhibits:
+        ordinal = exhibit.segment.ordinal
+        candidates = [item for source in links[ordinal] for item in stored.get(source, [])]
         if candidates:
-            attached = await attach_table(
-                model, config.extract_concurrency, segment, table, candidates, by_ordinal, counter
+            counter.count(f"{exhibit.name}.referenced", 1)
+            attached = await attach_exhibit(
+                model, config.extract_concurrency, exhibit, candidates, counter
             )
-            counter.count("tables.referenced", 1)
             if attached:
-                progress.advance(f"table attached to {attached} claims")
+                progress.advance(f"{exhibit.caption[:60]} attached to {attached} claims")
                 continue
-        native = await extract_table_argument(
-            model, segment, table, by_ordinal, corpus_context, counter, opening
+        native = await extract_exhibit_argument(
+            model, exhibit, by_ordinal, corpus_context, counter, opening
         )
         if native:
             results = await store_extraction(
                 corpus_id, document_id, native, blocks, document_year, counter
             )
             if results:
-                stored[segment.ordinal] = results
-                counter.count("tables.native_arguments", len(results))
-        progress.advance("table")
+                stored[ordinal] = results
+                counter.count(f"{exhibit.name}.native_arguments", len(results))
+        progress.advance(exhibit.caption[:80])
 
     argument_ids = [str(item.argument_id) for items in stored.values() for item in items]
     counter.count("arguments.total", len(argument_ids))

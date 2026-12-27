@@ -1,4 +1,5 @@
 import logging
+from base64 import b64encode
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -11,7 +12,7 @@ from openai import (
     LengthFinishReasonError,
     OpenAIError,
 )
-from openai.types.chat import ChatCompletionMessageParam
+from openai.types.chat import ChatCompletionContentPartParam, ChatCompletionMessageParam
 from openai.types.shared_params import ResponseFormatJSONSchema
 from pydantic import BaseModel, ValidationError
 
@@ -27,11 +28,24 @@ logger = logging.getLogger(__name__)
 _REASONING_PREFIXES = ("o1", "o3", "o4", "gpt-5")
 
 
+def _user_content(message: LlmMessage) -> str | list[ChatCompletionContentPartParam]:
+    if not message.images:
+        return message.content
+    pictures: list[ChatCompletionContentPartParam] = [
+        {
+            "type": "image_url",
+            "image_url": {"url": f"data:image/png;base64,{b64encode(image).decode()}"},
+        }
+        for image in message.images
+    ]
+    return [*pictures, {"type": "text", "text": message.content}]
+
+
 def _to_openai(messages: list[LlmMessage]) -> list[ChatCompletionMessageParam]:
     return [
         {"role": "system", "content": message.content}
         if message.role == "system"
-        else {"role": "user", "content": message.content}
+        else {"role": "user", "content": _user_content(message)}
         for message in messages
     ]
 
@@ -41,6 +55,10 @@ class OpenAIChatModel:
         self._endpoint = endpoint
         self._client = client
         self._retry = retry
+
+    @property
+    def reads_images(self) -> bool:
+        return self._endpoint.provider is LlmProvider.OPENAI
 
     def _sampling(self, temperature: float, max_tokens: int | None = None) -> dict[str, Any]:
         if self._endpoint.model.startswith(_REASONING_PREFIXES):

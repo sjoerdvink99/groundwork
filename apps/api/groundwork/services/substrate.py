@@ -2,6 +2,7 @@ import math
 import uuid
 from typing import Any
 
+from groundwork_shared.grammar import NodeKind
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from groundwork.domain.substrate import (
@@ -32,6 +33,12 @@ SPACE_BY_KIND: dict[LocateKind, SpaceId] = {
     "rebuttal": "qualifiers",
 }
 
+_LOCATED_AS: dict[NodeKind, LocateKind] = {
+    NodeKind(component_type): kind
+    for kind, component_types in COMPONENT_TYPES_BY_KIND.items()
+    for component_type in component_types
+}
+
 _SEARCH_LIMIT = 8
 _MAX_NEIGHBORS = 5
 _SOFTMAX_TEMP = 0.08
@@ -59,6 +66,10 @@ def weighted_centroid(points: list[tuple[float, float, float]]) -> tuple[float, 
     x = sum(px * w for (px, _, _), w in zip(points, weights))
     y = sum(py * w for (_, py, _), w in zip(points, weights))
     return x, y
+
+
+def _centroid(weighted: list[tuple[ComponentPoint, float]]) -> tuple[float, float] | None:
+    return weighted_centroid([(p.x, p.y, similarity) for p, similarity in weighted])
 
 
 def salient_neighbors(
@@ -99,6 +110,30 @@ class SubstrateService:
             score_threshold=0.0,
         )
 
+    async def _weighted_points(
+        self, corpus_id: uuid.UUID, kind: LocateKind, vector: list[float]
+    ) -> list[tuple[ComponentPoint, float]]:
+        similarity_by_component: dict[uuid.UUID, float] = {}
+        for hit in await self._retrieve_hits(corpus_id, kind, vector):
+            try:
+                component_id = uuid.UUID(str(hit["id"]))
+            except (KeyError, ValueError):
+                continue
+            score = float(hit.get("score") or 0.0)
+            similarity_by_component[component_id] = max(
+                similarity_by_component.get(component_id, 0.0), score
+            )
+        points = await self._repo.component_points(
+            list(similarity_by_component), COMPONENT_TYPES_BY_KIND[kind]
+        )
+        return [(p, similarity_by_component.get(p.id, 0.0)) for p in points]
+
+    async def place(
+        self, corpus_id: uuid.UUID, kind: NodeKind, vector: list[float]
+    ) -> tuple[float, float] | None:
+        weighted = await self._weighted_points(corpus_id, _LOCATED_AS[kind], vector)
+        return _centroid(weighted)
+
     async def locate(self, corpus_id: uuid.UUID, request: LocateRequest) -> LocateResponse:
         items = [i for i in request.items if i.text.strip()]
         if not items:
@@ -108,25 +143,10 @@ class SubstrateService:
 
         placements: list[LocatePlacement] = []
         for item, vector in zip(items, vectors):
-            hits = await self._retrieve_hits(corpus_id, item.kind, vector)
-            similarity_by_component: dict[uuid.UUID, float] = {}
-            for hit in hits:
-                try:
-                    component_id = uuid.UUID(str(hit["id"]))
-                except (KeyError, ValueError):
-                    continue
-                score = float(hit.get("score") or 0.0)
-                similarity_by_component[component_id] = max(
-                    similarity_by_component.get(component_id, 0.0), score
-                )
-
-            points = await self._repo.component_points(
-                list(similarity_by_component), COMPONENT_TYPES_BY_KIND[item.kind]
-            )
-            weighted = [(p, similarity_by_component.get(p.id, 0.0)) for p in points]
+            weighted = await self._weighted_points(corpus_id, item.kind, vector)
             space: SpaceId = SPACE_BY_KIND[item.kind]
 
-            centroid = weighted_centroid([(p.x, p.y, w) for p, w in weighted])
+            centroid = _centroid(weighted)
             if centroid is None:
                 continue
 

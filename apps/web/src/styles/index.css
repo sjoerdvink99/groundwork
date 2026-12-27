@@ -280,6 +280,12 @@ body {
     box-shadow 0.16s ease;
 }
 
+.gw-mark[data-origin="annotated"] {
+  box-shadow: none;
+  text-decoration: underline dashed 1.5px color-mix(in oklch, var(--mark) 75%, transparent);
+  text-underline-offset: 4px;
+}
+
 .gw-mark:hover,
 .gw-mark[data-active="true"] {
   background: color-mix(in oklch, var(--mark) 26%, transparent);

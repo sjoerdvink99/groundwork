@@ -15,6 +15,7 @@ from groundwork.infrastructure.qdrant import close_qdrant_client, ensure_collect
 from groundwork.infrastructure.redis import close_redis_pool
 from groundwork.routes import (
     agent,
+    annotations,
     arguments,
     command,
     corpora,
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(corpora.router, prefix=prefix)
     app.include_router(documents.router, prefix=prefix)
     app.include_router(arguments.router, prefix=prefix)
+    app.include_router(annotations.router, prefix=prefix)
     app.include_router(pipeline.router, prefix=prefix)
     app.include_router(views.router, prefix=prefix)
     app.include_router(agent.router, prefix=prefix)

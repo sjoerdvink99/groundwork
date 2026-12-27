@@ -65,19 +65,21 @@ each edge may connect, and this table is the whole static contract.
 | `member_of`           | component → Θ                | theme membership                       |
 | authored relations    | analyst-drawn, relabelable   | e.g. corroborates, draws on            |
 
-Every node carries its text, a source span if it was extracted, an origin marking it as
-extracted, authored, or generated, an optional standing judgement of confirmed, questioned,
+Every node carries its text, a source span if it comes from a document, an origin marking it
+as extracted, annotated, authored, or generated, an optional standing judgement of confirmed, questioned,
 or rejected, and kind-specific categorical qualities such as validation status, qualifier
 strength, and backing provenance. The type graph admits no numeric confidence on any
 component. The one number in the graph is the stance weight. It is an internal input to the
 semantics and is never displayed.
 
-The graph has two layers. The corpus graph is extracted from the documents and is immutable
-during analysis. The workspace is the analyst's graph. Its nodes either reference corpus
+The graph has two layers. The corpus graph holds what the documents say. Its extracted part is
+immutable. The analyst can label a passage that extraction missed, which adds a component
+with a source span and the origin annotated. Labels only add. The workspace is the analyst's graph. Its nodes either reference corpus
 nodes or are authored, and a partial injective map records which workspace nodes reference
-which corpus nodes. All operations rewrite the workspace. The corpus graph is read-only
+which corpus nodes. To an operation on the workspace, the corpus graph is read-only
 context. This split has three consequences. Analyses can be repeated and compared because
-the corpus never moves under them. Several inquiries can diverge over one shared corpus.
+the extracted corpus never moves under them, and the origin tells every label apart from it.
+Several inquiries can diverge over one shared corpus.
 Extraction errors are handled by judgement rather than mutation, so the record of what the
 extractor produced is never destroyed (R4, R5).
 
@@ -94,8 +96,8 @@ An operation has a name, an actor, a match, a guard, and an effect. The match is
 pattern over the graph. The guard is a decidable side condition. The effect adds, deletes,
 or relabels workspace elements. Each operation is a rule of typed graph transformation
 [Ehrig et al.]. We state guards and effects directly because every guard here is a typing
-or cardinality check. The catalog is closed. Twelve analyst operations write structure, and
-three families of AI operations read it. Anything an interface built on this representation
+or cardinality check. The catalog is closed. Twelve analyst operations write the workspace,
+two write labels on the corpus, and three families of AI operations read it. Anything an interface built on this representation
 offers must be one of these.
 
 **Analyst operations**, the only writes to structure.
@@ -114,6 +116,18 @@ offers must be one of these.
 |            | `SET_ASIDE(v)`       | v in an evidence pool             | stance to neutral, reversible     |
 |            | `ASSESS(x, j)`       | j a standing judgement            | set judgement attribute           |
 | _adopt_    | `PROMOTE(δ)`         | δ a well-typed AI proposal        | apply δ, origin generated         |
+
+**Corpus operations**, also reserved for the analyst.
+
+| Operation           | Guard                                                                    | Effect                                    |
+| ------------------- | ------------------------------------------------------------------------ | ----------------------------------------- |
+| `LABEL(k, s, a)`    | s a span inside one block, not yet labeled k; a an argument unless k = C | add component of kind k, origin annotated |
+| `UNLABEL(x)`        | x annotated                                                              | remove x; a claim takes its argument along |
+
+A claim label opens a new argument. Every other label joins an existing one, and its edge
+follows from its kind. Backing attaches to the warrant, and every other kind attaches to the
+claim. An extracted component can never be removed, so a claim that extracted evidence has joined
+stays. A warrant with backing stays until the backing is removed.
 
 **AI operations** never write structure. They are functions of the graph, in three
 families.
@@ -233,6 +247,7 @@ enough to verify.
 | type graph, admissibility        | `groundwork_shared/grammar.py` (`NodeKind`, `EdgeKind`, `ADMISSIBLE`, `AUTHORABLE_EDGES`), codegen via `make grammar` → `apps/web/src/lib/grammar.gen.ts` + logic in `grammar.ts`                                                                                                                                                                                                                                                                                                                   |
 | well-formedness                  | `check_well_formed` (Python); guards inside `applyOperation` (TS) keep every reachable state valid                                                                                                                                                                                                                                                                                                                                                                                                  |
 | corpus graph                     | extraction pipeline output (PG tables + Qdrant + projections), assembled by `repositories/views/argument_graph.py`, which enforces **argument locality**: a component's structural edge resolves only within its own argument (stored target FKs pointing outside it — or filtered out by `as_of` — are ignored, never emitted as dangling or cross-argument edges). Cross-argument relations are `CORPUS_RELATIONS` only (`CORROBORATES`/`REPLICATES`/`REFINES`/`CONTENDS`/`SIMILAR`), one per `RelationType` via `_RELATION_EDGE`. Tested in `apps/api/tests/test_argument_graph_edges.py` |
+| `LABEL`, `UNLABEL`               | `services/annotation.py` behind `POST /documents/{id}/annotations` and `DELETE /annotations/{id}`; `ComponentOrigin` on every component row; `annotation_target` in `grammar.py` gives the edge. Stored with the corpus and shared by its workspaces, so not part of `Workspace.log` |
 | workspace, reference map         | `stores/workspace-ops.ts` state types; ref = pill `componentId`                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `MATERIALIZE` … `RECORD`         | `OperationParams` / `applyOperation` in `workspace-ops.ts`; every store action constructs a record and dispatches through it                                                                                                                                                                                                                                                                                                                                                                        |
 | operation log                    | `Workspace.log` (persisted in full); `curateResult` and `setStance` turn every stance change into `OVERRIDE`/`SET_ASIDE` records that the reducer applies                                                                                                                                                                                                                                                                                                                                                                                  |

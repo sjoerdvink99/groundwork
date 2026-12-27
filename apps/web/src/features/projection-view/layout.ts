@@ -38,6 +38,7 @@ export function projectNodes(
         documentId: n.document_id,
         componentType: n.component_type as ToulminComponentType,
         text: n.text,
+        origin: n.origin,
         claimType: n.claim_type,
         groundsType: n.grounds_type,
         warrantType: n.warrant_type,

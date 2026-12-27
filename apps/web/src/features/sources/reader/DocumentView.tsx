@@ -5,8 +5,10 @@ import type { DocumentReader, ReaderComponent, ToulminComponentType } from "@/li
 import { ReaderContext } from "./context";
 import { DocumentSpine } from "./DocumentSpine";
 import { KindLegend } from "./KindLegend";
+import { LabelPopover } from "./LabelPopover";
 import { componentIdsIn } from "./marks";
 import { ReaderBlock } from "./ReaderBlock";
+import { useLabelling } from "./useLabelling";
 
 interface Props {
   corpusId: string;
@@ -30,6 +32,7 @@ function layBlocks({ elements }: DocumentReader) {
 export function DocumentView({ corpusId, reader }: Props) {
   const bridgeColors = useBridgeColors(corpusId);
   const textRef = useRef<HTMLDivElement>(null);
+  const labelling = useLabelling(textRef);
   const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<ToulminComponentType>>(new Set());
 
   const components = useMemo(
@@ -50,8 +53,14 @@ export function DocumentView({ corpusId, reader }: Props) {
     [bridgeColors],
   );
   const context = useMemo(
-    () => ({ documentId: reader.document_id, components, hiddenKinds, colorOf }),
-    [reader.document_id, components, hiddenKinds, colorOf],
+    () => ({
+      documentId: reader.document_id,
+      components,
+      hiddenKinds,
+      colorOf,
+      openLabel: labelling.openLabel,
+    }),
+    [reader.document_id, components, hiddenKinds, colorOf, labelling.openLabel],
   );
 
   const jumpToArgument = useCallback(
@@ -85,13 +94,24 @@ export function DocumentView({ corpusId, reader }: Props) {
           </div>
         )}
         <div className="gw-scroll flex-1 overflow-y-auto">
-          <div
-            ref={textRef}
-            className="mx-auto max-w-[45rem] space-y-4 px-14 py-10 text-[14px] leading-[1.7] text-foreground/90"
-          >
-            {blocks.map((block, index) => (
-              <ReaderBlock key={index} corpusId={corpusId} {...block} />
-            ))}
+          <div className="relative mx-auto max-w-[45rem]">
+            <div
+              ref={textRef}
+              className="space-y-4 px-14 py-10 text-[14px] leading-[1.7] text-foreground/90"
+            >
+              {blocks.map((block, index) => (
+                <ReaderBlock key={index} corpusId={corpusId} {...block} />
+              ))}
+            </div>
+            {labelling.focus && (
+              <LabelPopover
+                key={labelling.focus.key}
+                corpusId={corpusId}
+                reader={reader}
+                focus={labelling.focus}
+                onClose={labelling.close}
+              />
+            )}
           </div>
         </div>
       </div>

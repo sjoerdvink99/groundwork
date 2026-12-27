@@ -1,5 +1,6 @@
 import type {
   ClaimType,
+  ComponentOrigin,
   GroundsType,
   QualifierStrength,
   RelationSource,
@@ -21,6 +22,7 @@ export interface ProjectedNode {
   documentId: string;
   componentType: ToulminComponentType;
   text: string;
+  origin?: ComponentOrigin;
   claimType?: ClaimType | null;
   groundsType?: GroundsType | null;
   warrantType?: WarrantType | null;

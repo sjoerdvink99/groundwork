@@ -13,6 +13,7 @@ _WORD = re.compile(r"[^\W\d_]{3,}")
 _SMALLEST_HEIGHT = 60
 _SAME_LINE = 4
 _RAGGED_EDGE = 12
+_LINE_GAP = 12
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,10 @@ class Figure:
     anchor: ParsedBlock
     captions: list[ParsedBlock]
     region: BoundingBox | None
+
+    @property
+    def label(self) -> ParsedBlock | None:
+        return next((c for c in self.captions[:1] if _LABEL.match(c.text)), None)
 
     @property
     def ordinals(self) -> set[int]:
@@ -40,6 +45,8 @@ def _figures_on_page(page: Sequence[ParsedBlock], page_top: float) -> list[Figur
         for block in page
         if block.kind in (BlockKind.PICTURE, BlockKind.CAPTION)
         and not _BODY_REFERENCE.match(block.text)
+        or block.kind is BlockKind.SECTION_HEADER
+        and _LABEL.match(block.text)
     ]
     labelled = [part for part in parts if _LABEL.match(part.text)]
     if not labelled:
@@ -55,7 +62,9 @@ def _figures_on_page(page: Sequence[ParsedBlock], page_top: float) -> list[Figur
             nearest = min(labelled, key=lambda label: _distance(label, part))
             members[nearest.ordinal].append(part)
     for label in labelled:
-        members[label.ordinal].extend(b for b in page if _continues_beside(label, b))
+        members[label.ordinal].extend(
+            b for b in page if _continues_beside(label, b) or _continues_below(label, b)
+        )
     figures = [_figure(group, page, page_top) for group in members.values()]
     return [_with_panels(figures[0], page)] if len(figures) == 1 else figures
 
@@ -102,6 +111,18 @@ def _continues_beside(caption: ParsedBlock, block: ParsedBlock) -> bool:
         and block.bbox is not None
         and abs(block.bbox.top - caption.bbox.top) < _SAME_LINE
         and block.bbox.left > caption.bbox.right
+        and block.text[:1].islower()
+    )
+
+
+def _continues_below(caption: ParsedBlock, block: ParsedBlock) -> bool:
+    return (
+        caption.kind is BlockKind.SECTION_HEADER
+        and block.kind is BlockKind.TEXT
+        and caption.bbox is not None
+        and block.bbox is not None
+        and abs(block.bbox.left - caption.bbox.left) < _SAME_LINE
+        and 0 <= caption.bbox.bottom - block.bbox.top < _LINE_GAP
         and block.text[:1].islower()
     )
 

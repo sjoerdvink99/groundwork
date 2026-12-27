@@ -1,3 +1,4 @@
+import asyncio
 import os
 
 import boto3
@@ -12,6 +13,13 @@ def get_s3_client():
         aws_access_key_id=os.getenv("MINIO_ACCESS_KEY", "minioadmin"),
         aws_secret_access_key=os.getenv("MINIO_SECRET_KEY", "minioadmin"),
     )
+
+
+async def fetch_object(storage_key: str) -> bytes:
+    def read() -> bytes:
+        return get_s3_client().get_object(Bucket=MINIO_BUCKET, Key=storage_key)["Body"].read()
+
+    return await asyncio.to_thread(read)
 
 
 def ensure_bucket() -> None:

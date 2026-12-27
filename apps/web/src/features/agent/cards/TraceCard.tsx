@@ -53,7 +53,10 @@ export function TraceCard({
               <p className="mt-1 text-[11px] leading-relaxed text-foreground/85">{c.claim_text}</p>
             </ChainStep>
             <ChainStep type="warrant">
-              <ComponentTag type="warrant" label={`Warrant · ${c.warrant_type}`} />
+              <ComponentTag
+                type="warrant"
+                label={c.warrant_type ? `Warrant · ${c.warrant_type}` : undefined}
+              />
               <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                 {c.warrant_text}
               </p>

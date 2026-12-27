@@ -42,8 +42,11 @@ def reasoning_model(session_id: str | None = None) -> ChatModel:
     return _pool.get(env_endpoint(get_config().reasoning_model))
 
 
-def as_messages(prompt: dict[str, str]) -> list[LlmMessage]:
-    return [LlmMessage("system", prompt["system"]), LlmMessage("user", prompt["user"])]
+def as_messages(prompt: dict[str, str], images: tuple[bytes, ...] = ()) -> list[LlmMessage]:
+    return [
+        LlmMessage("system", prompt["system"]),
+        LlmMessage("user", prompt["user"], images),
+    ]
 
 
 def get_embedding_client() -> AsyncOpenAI:

@@ -26,7 +26,7 @@ async def main() -> None:
         return
     for corpus_id, argument_ids in by_corpus.items():
         print(f"{corpus_id}: embedding {len(argument_ids)} arguments", flush=True)
-        await embed_document(argument_ids, str(corpus_id), str(uuid.uuid4()))
+        await embed_document(argument_ids, str(uuid.uuid4()))
     print("done")
 
 

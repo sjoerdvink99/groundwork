@@ -43,7 +43,14 @@ which keeps the keyboard inside it and returns the focus when it closes.
 Each document shows how many arguments were found and where in the text they are. The reader
 shows the whole document with its headings, lists, tables, figures, and footnotes, and highlights the
 components in place. Clicking a highlight selects it in the spaces. The legend counts each kind and
-hides or shows its highlights. When a component rests on a whole table, it is listed under that table.
+hides or shows its highlights. When a component rests on a whole table or figure, it is listed under it.
+
+**Label text.** Select text in the reader to label what extraction missed. A claim starts a new
+argument. Any other kind asks which claim it belongs to and lists the nearest claims first. The label
+is saved in the corpus, so it appears in Spaces, in search, and in every test. A dashed underline marks
+it as added by an analyst. Click it to remove it. Extracted components cannot be removed. Labels
+survive a new extraction.
+
 The bar on top shows where the arguments are, and a click on it jumps there. During extraction, a bar
 shows the current stage and opens to show each document.
 

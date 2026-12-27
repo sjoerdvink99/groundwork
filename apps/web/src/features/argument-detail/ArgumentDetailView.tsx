@@ -6,7 +6,7 @@ import { EvidenceTable } from "@/components/EvidenceTable";
 import { KindMark } from "@/components/KindMark";
 import { VALIDATION_STATUS_COLORS } from "@/lib/colors";
 import { TOULMIN_COMPONENT_ORDER } from "@/lib/constants";
-import type { ToulminComponentType } from "@/lib/types";
+import type { ComponentOrigin, ToulminComponentType } from "@/lib/types";
 
 function SectionHeader({
   type,
@@ -27,6 +27,11 @@ function SectionHeader({
   );
 }
 
+function OriginTag({ origin }: { origin: ComponentOrigin }) {
+  if (origin === "extracted") return null;
+  return <span className="text-[10px] font-medium text-foreground/70">added by analyst</span>;
+}
+
 const BORDER = "var(--color-border)";
 
 interface Props {
@@ -41,7 +46,7 @@ export function ArgumentDetailView({ argumentId }: Props) {
 
   if (!detail) return null;
 
-  const { claim, grounds, warrant, backings, qualifier, rebuttals, document } = detail;
+  const { claim, grounds, warrants, backings, qualifiers, rebuttals, document } = detail;
   const focused = focusedComponentType;
 
   const claimSection = claim && (
@@ -54,12 +59,15 @@ export function ArgumentDetailView({ argumentId }: Props) {
         {claim.text}
       </p>
       <div className="mt-1.5 flex items-center gap-2">
-        <span
-          className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium capitalize text-foreground/75"
-          style={{ opacity: focused && focused !== "claim" ? 0.5 : 1 }}
-        >
-          {claim.claim_type}
-        </span>
+        {claim.claim_type && (
+          <span
+            className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium capitalize text-foreground/75"
+            style={{ opacity: focused && focused !== "claim" ? 0.5 : 1 }}
+          >
+            {claim.claim_type}
+          </span>
+        )}
+        <OriginTag origin={claim.origin} />
         {document && (
           <span className="truncate text-[10px] text-muted-foreground">
             {document.title}
@@ -83,7 +91,12 @@ export function ArgumentDetailView({ argumentId }: Props) {
             <p className="text-xs leading-relaxed">{g.text}</p>
             {g.table && <EvidenceTable table={g.table} />}
             <div className="mt-1 flex items-center gap-2">
-              <span className="text-[10px] capitalize text-muted-foreground">{g.grounds_type}</span>
+              {g.grounds_type && (
+                <span className="text-[10px] capitalize text-muted-foreground">
+                  {g.grounds_type}
+                </span>
+              )}
+              <OriginTag origin={g.origin} />
               {g.is_grounded === false && (
                 <span className="text-[10px] font-medium text-destructive">
                   not grounded in source
@@ -96,28 +109,38 @@ export function ArgumentDetailView({ argumentId }: Props) {
     </div>
   );
 
-  const warrantSection = warrant && (
+  const warrantsSection = warrants.length > 0 && (
     <div>
       <SectionHeader type="warrant" label="Warrant" focused={focused === "warrant" || !focused} />
-      <div
-        className="rounded-md border-l-2 py-1 pl-3"
-        style={{ borderColor: BORDER, opacity: focused && focused !== "warrant" ? 0.5 : 1 }}
-      >
-        <p className="text-xs leading-relaxed">{warrant.text}</p>
-        <div className="mt-1 flex items-center gap-2">
-          <span className="text-[10px] capitalize text-muted-foreground">
-            {warrant.warrant_type}
-          </span>
-          <span
-            className="text-[10px]"
-            style={{ color: VALIDATION_STATUS_COLORS[warrant.validation_status] }}
+      <div className="space-y-2">
+        {warrants.map((w) => (
+          <div
+            key={w.id}
+            className="rounded-md border-l-2 py-1 pl-3"
+            style={{ borderColor: BORDER, opacity: focused && focused !== "warrant" ? 0.5 : 1 }}
           >
-            {warrant.validation_status}
-          </span>
-          {warrant.extraction_method === "inferred" && (
-            <span className="text-[10px] text-muted-foreground/60">inferred</span>
-          )}
-        </div>
+            <p className="text-xs leading-relaxed">{w.text}</p>
+            <div className="mt-1 flex items-center gap-2">
+              {w.warrant_type && (
+                <span className="text-[10px] capitalize text-muted-foreground">
+                  {w.warrant_type}
+                </span>
+              )}
+              {w.origin === "extracted" && (
+                <span
+                  className="text-[10px]"
+                  style={{ color: VALIDATION_STATUS_COLORS[w.validation_status] }}
+                >
+                  {w.validation_status}
+                </span>
+              )}
+              {w.extraction_method === "inferred" && (
+                <span className="text-[10px] text-muted-foreground/60">inferred</span>
+              )}
+              <OriginTag origin={w.origin} />
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -133,26 +156,39 @@ export function ArgumentDetailView({ argumentId }: Props) {
             style={{ borderColor: BORDER, opacity: focused && focused !== "backing" ? 0.5 : 1 }}
           >
             <p className="text-xs leading-relaxed">{b.text}</p>
-            {b.source && <p className="mt-0.5 text-[10px] text-muted-foreground">{b.source}</p>}
+            <div className="mt-0.5 flex items-center gap-2">
+              {b.source && <span className="text-[10px] text-muted-foreground">{b.source}</span>}
+              <OriginTag origin={b.origin} />
+            </div>
           </div>
         ))}
       </div>
     </div>
   );
 
-  const qualifierSection = qualifier && (
+  const qualifiersSection = qualifiers.length > 0 && (
     <div>
       <SectionHeader
         type="qualifier"
         label="Qualifier"
         focused={focused === "qualifier" || !focused}
       />
-      <div
-        className="rounded-md border-l-2 py-1 pl-3"
-        style={{ borderColor: BORDER, opacity: focused && focused !== "qualifier" ? 0.5 : 1 }}
-      >
-        <p className="text-xs leading-relaxed">{qualifier.text}</p>
-        <p className="mt-0.5 text-[10px] capitalize text-muted-foreground">{qualifier.strength}</p>
+      <div className="space-y-2">
+        {qualifiers.map((q) => (
+          <div
+            key={q.id}
+            className="rounded-md border-l-2 py-1 pl-3"
+            style={{ borderColor: BORDER, opacity: focused && focused !== "qualifier" ? 0.5 : 1 }}
+          >
+            <p className="text-xs leading-relaxed">{q.text}</p>
+            <div className="mt-0.5 flex items-center gap-2">
+              {q.strength && (
+                <span className="text-[10px] capitalize text-muted-foreground">{q.strength}</span>
+              )}
+              <OriginTag origin={q.origin} />
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -191,6 +227,7 @@ export function ArgumentDetailView({ argumentId }: Props) {
                     ? "partial"
                     : "unaddressed"}
               </span>
+              <OriginTag origin={r.origin} />
             </div>
           </div>
         ))}
@@ -201,9 +238,9 @@ export function ArgumentDetailView({ argumentId }: Props) {
   const allSections = [
     claimSection,
     groundsSection,
-    warrantSection,
+    warrantsSection,
     backingsSection,
-    qualifierSection,
+    qualifiersSection,
     rebuttalsSection,
   ];
 

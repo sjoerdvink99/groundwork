@@ -46,6 +46,6 @@ function textsOf(element: ReaderElement): MarkedText[] {
 
 export function componentIdsIn(element: ReaderElement): string[] {
   const marked = textsOf(element).flatMap((text) => text.marks.map((mark) => mark.component_id));
-  const whole = element.kind === "table" ? element.component_ids : [];
+  const whole = element.kind === "table" || element.kind === "figure" ? element.component_ids : [];
   return [...new Set([...whole, ...marked])];
 }

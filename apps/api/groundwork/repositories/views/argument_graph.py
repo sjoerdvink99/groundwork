@@ -3,6 +3,7 @@ from datetime import date
 
 from groundwork_shared.enums import (
     ClaimType,
+    ComponentOrigin,
     GroundsType,
     QualifierStrength,
     RebuttalAddressed,
@@ -98,12 +99,13 @@ class ArgumentGraphRepository:
             nodes.append(
                 ToulminComponentNode(
                     id=c.id,
+                    origin=ComponentOrigin(c.origin),
                     component_type="claim",
                     text=c.text,
                     argument_id=c.argument_id,
                     document_id=arg_doc_map[c.argument_id],
                     topic_cluster_id=c.topic_cluster_id,
-                    claim_type=ClaimType(c.claim_type),
+                    claim_type=ClaimType(c.claim_type) if c.claim_type else None,
                     valid_from=c.valid_from,
                     valid_until=c.valid_until,
                     projection_x=c.projection_x,
@@ -121,11 +123,12 @@ class ArgumentGraphRepository:
             nodes.append(
                 ToulminComponentNode(
                     id=g.id,
+                    origin=ComponentOrigin(g.origin),
                     component_type="grounds",
                     text=g.text,
                     argument_id=g.argument_id,
                     document_id=arg_doc_map[g.argument_id],
-                    grounds_type=GroundsType(g.grounds_type),
+                    grounds_type=GroundsType(g.grounds_type) if g.grounds_type else None,
                     valid_from=g.valid_from,
                     valid_until=g.valid_until,
                     projection_x=g.projection_x,
@@ -151,11 +154,12 @@ class ArgumentGraphRepository:
             nodes.append(
                 ToulminComponentNode(
                     id=w.id,
+                    origin=ComponentOrigin(w.origin),
                     component_type="warrant",
                     text=w.text,
                     argument_id=w.argument_id,
                     document_id=arg_doc_map[w.argument_id],
-                    warrant_type=WarrantType(w.warrant_type),
+                    warrant_type=WarrantType(w.warrant_type) if w.warrant_type else None,
                     validation_status=ValidationStatus(w.validation_status),
                     valid_from=w.valid_from,
                     valid_until=w.valid_until,
@@ -190,6 +194,7 @@ class ArgumentGraphRepository:
             nodes.append(
                 ToulminComponentNode(
                     id=b.id,
+                    origin=ComponentOrigin(b.origin),
                     component_type="backing",
                     text=b.text,
                     argument_id=b.argument_id,
@@ -218,6 +223,7 @@ class ArgumentGraphRepository:
             nodes.append(
                 ToulminComponentNode(
                     id=q.id,
+                    origin=ComponentOrigin(q.origin),
                     component_type="qualifier",
                     text=q.text,
                     argument_id=q.argument_id,
@@ -243,6 +249,7 @@ class ArgumentGraphRepository:
             nodes.append(
                 ToulminComponentNode(
                     id=r.id,
+                    origin=ComponentOrigin(r.origin),
                     component_type="rebuttal",
                     text=r.text,
                     argument_id=r.argument_id,

@@ -1,8 +1,6 @@
-import { KindMark } from "@/components/KindMark";
 import type { TableElement, TableRow } from "@/lib/types";
-import { ComponentMark } from "./ComponentMark";
-import { useReader, useVisibleComponents } from "./context";
 import { MarkedContent } from "./MarkedContent";
+import { Readings } from "./Readings";
 
 const CELL = "px-2.5 py-1.5 text-left align-top first:pl-3 last:pr-3";
 
@@ -39,29 +37,6 @@ function BodyRow({ row }: { row: TableRow }) {
   );
 }
 
-function TableReadings({ componentIds }: { componentIds: string[] }) {
-  const { colorOf } = useReader();
-  const components = useVisibleComponents(componentIds);
-  if (components.length === 0) return null;
-  return (
-    <ul className="space-y-1.5 border-t px-3 py-2.5 text-[12px] leading-relaxed">
-      {components.map((component) => (
-        <li key={component.id} className="flex gap-2">
-          <KindMark
-            type={component.component_type}
-            color={colorOf(component)}
-            size={12}
-            className="mt-1"
-          />
-          <span>
-            <ComponentMark components={[component]}>{component.text}</ComponentMark>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export function TableView({ element }: { element: TableElement }) {
   return (
     <figure>
@@ -87,7 +62,7 @@ export function TableView({ element }: { element: TableElement }) {
             </tbody>
           </table>
         </div>
-        <TableReadings componentIds={element.component_ids} />
+        <Readings componentIds={element.component_ids} />
       </div>
       {element.notes.length > 0 && (
         <ul className="mt-2 space-y-0.5 text-[11px] leading-relaxed text-muted-foreground">

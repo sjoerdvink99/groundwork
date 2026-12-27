@@ -1,8 +1,9 @@
 import asyncio
 import uuid
+from collections.abc import Sequence
 
 from groundwork_shared.entities import CorpusContext
-from groundwork_shared.enums import PipelineStage
+from groundwork_shared.enums import GroundsType, PipelineStage
 from groundwork_shared.llm import RETRYABLE_MODEL_ERRORS, ChatModel
 from groundwork_shared.models import ArgumentModel, DocumentBlockModel, GroundsModel
 from groundwork_shared.schemas import GroundingCheckResult
@@ -13,6 +14,7 @@ from groundwork_worker._db import get_session
 from groundwork_worker.app import celery_app
 from groundwork_worker.config import get_config
 from groundwork_worker.corpus import load_corpus_context
+from groundwork_worker.extraction.figures import load_figures
 from groundwork_worker.llm import (
     as_messages,
     extraction_model,
@@ -137,12 +139,14 @@ async def ground_document(
             document_id: document_opening(texts) for document_id, (_, texts) in windows.items()
         }
 
+        images = await _figure_images(arguments) if model.reads_images else {}
+
         pending: list[tuple[GroundsModel, str, str]] = [
             (
                 grounds,
                 _context_for(
                     grounds.block_id,
-                    argument.segment.text if argument.segment else grounds.text,
+                    argument.passage or grounds.text,
                     windows.get(argument.document_id),
                     config.ground_context_blocks,
                 ),
@@ -156,7 +160,15 @@ async def ground_document(
         checks = await gather_bounded(
             pending,
             config.ground_concurrency,
-            lambda item: _check_grounding(model, item[0].text, item[1], context, counter, item[2]),
+            lambda item: _check_grounding(
+                model,
+                item[0].text,
+                item[1],
+                context,
+                counter,
+                item[2],
+                images.get(item[0].block_id) if item[0].block_id else None,
+            ),
             on_result=lambda item, _: progress.advance(item[0].text),
         )
 
@@ -171,6 +183,20 @@ async def ground_document(
         progress.finish(f"{len(pending)} grounds checked")
 
 
+async def _figure_images(arguments: Sequence[ArgumentModel]) -> dict[uuid.UUID, bytes]:
+    documents = {
+        argument.document_id
+        for argument in arguments
+        if any(grounds.grounds_type == GroundsType.FIGURE for grounds in argument.grounds)
+    }
+    return {
+        block_id: figure.image
+        for document_id in documents
+        for block_id, figure in (await load_figures(document_id)).items()
+        if figure.image
+    }
+
+
 async def _check_grounding(
     model: ChatModel,
     grounds_text: str,
@@ -178,7 +204,10 @@ async def _check_grounding(
     context: CorpusContext | None,
     metrics: RunMetrics,
     opening: str,
+    figure: bytes | None,
 ) -> GroundingCheckResult | None:
-    prompt = build_grounding_prompt(grounds_text, source_text, context, opening)
+    prompt = build_grounding_prompt(grounds_text, source_text, context, opening, bool(figure))
     metrics.count("llm.ground_calls", 1)
-    return await model.structured(as_messages(prompt), GroundingCheckResult)
+    return await model.structured(
+        as_messages(prompt, (figure,) if figure else ()), GroundingCheckResult
+    )

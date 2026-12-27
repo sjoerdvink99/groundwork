@@ -6,6 +6,7 @@ from groundwork_shared.blocks import TableData
 from groundwork_shared.entities import CorpusContext
 from groundwork_shared.enums import (
     ClaimType,
+    ComponentOrigin,
     ExtractionMethod,
     GroundsType,
     PipelineStage,
@@ -75,9 +76,10 @@ class ArgumentRead(BaseModel):
 
 class ClaimRead(BaseModel):
     id: UUID
+    origin: ComponentOrigin
     argument_id: UUID
     text: str
-    claim_type: ClaimType
+    claim_type: ClaimType | None
     topic_cluster_id: UUID | None
     quote: str | None = None
     valid_from: date | None = None
@@ -86,17 +88,19 @@ class ClaimRead(BaseModel):
 
 class QualifierRead(BaseModel):
     id: UUID
+    origin: ComponentOrigin
     argument_id: UUID
     text: str
-    strength: QualifierStrength
+    strength: QualifierStrength | None
     quote: str | None = None
 
 
 class GroundsRead(BaseModel):
     id: UUID
+    origin: ComponentOrigin
     argument_id: UUID
     text: str
-    grounds_type: GroundsType
+    grounds_type: GroundsType | None
     is_grounded: bool | None = None
     quote: str | None = None
     table: TableData | None = None
@@ -106,9 +110,10 @@ class GroundsRead(BaseModel):
 
 class WarrantRead(BaseModel):
     id: UUID
+    origin: ComponentOrigin
     argument_id: UUID
     text: str
-    warrant_type: WarrantType
+    warrant_type: WarrantType | None
     reasoning_trace: str
     extraction_method: ExtractionMethod
     validation_status: ValidationStatus
@@ -121,6 +126,7 @@ class WarrantRead(BaseModel):
 
 class BackingRead(BaseModel):
     id: UUID
+    origin: ComponentOrigin
     argument_id: UUID
     warrant_id: UUID | None
     text: str
@@ -134,6 +140,7 @@ class BackingRead(BaseModel):
 
 class RebuttalRead(BaseModel):
     id: UUID
+    origin: ComponentOrigin
     argument_id: UUID
     text: str
     rebuttal_type: RebuttalType
@@ -147,9 +154,9 @@ class RebuttalRead(BaseModel):
 class ArgumentDetail(BaseModel):
     argument: ArgumentRead
     claim: ClaimRead | None = None
-    qualifier: QualifierRead | None = None
+    qualifiers: list[QualifierRead] = Field(default_factory=list)
     grounds: list[GroundsRead] = Field(default_factory=list)
-    warrant: WarrantRead | None = None
+    warrants: list[WarrantRead] = Field(default_factory=list)
     backings: list[BackingRead] = Field(default_factory=list)
     rebuttals: list[RebuttalRead] = Field(default_factory=list)
     document: DocumentRead | None = None
@@ -171,6 +178,7 @@ class PipelineRunRead(BaseModel):
 
 class ToulminComponentNode(BaseModel):
     id: UUID
+    origin: ComponentOrigin
     component_type: Literal["claim", "grounds", "warrant", "backing", "qualifier", "rebuttal"]
     text: str
     argument_id: UUID

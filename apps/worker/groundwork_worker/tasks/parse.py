@@ -9,7 +9,7 @@ from groundwork_shared.models import DocumentBlockModel, DocumentModel
 from sqlalchemy import delete, select
 
 from groundwork_worker._db import get_session
-from groundwork_worker._storage import MINIO_BUCKET, get_s3_client
+from groundwork_worker._storage import fetch_object
 from groundwork_worker.app import celery_app
 from groundwork_worker.docling_parse import parse_bytes
 from groundwork_worker.metrics import RunMetrics
@@ -67,7 +67,7 @@ async def parse_stored_document(
             raise ValueError(f"Document {document_id} not found")
         storage_key, filename = document.storage_key, document.filename
 
-    content = await asyncio.to_thread(_fetch, storage_key)
+    content = await fetch_object(storage_key)
     parsed = await asyncio.to_thread(parse_bytes, filename, content)
     if not parsed.text.strip():
         raise ValueError(f"Document {document_id} produced empty text after parsing")
@@ -81,11 +81,6 @@ async def parse_stored_document(
         metrics.count("blocks.tables", sum(1 for block in parsed.blocks if block.table))
         metrics.count("documents.pages", parsed.page_count)
     return parsed
-
-
-def _fetch(storage_key: str) -> bytes:
-    s3 = get_s3_client()
-    return s3.get_object(Bucket=MINIO_BUCKET, Key=storage_key)["Body"].read()
 
 
 async def _store(

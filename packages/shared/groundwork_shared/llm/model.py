@@ -9,6 +9,7 @@ from pydantic import BaseModel
 class LlmMessage:
     role: Literal["system", "user"]
     content: str
+    images: tuple[bytes, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,9 @@ class StreamRestart:
 
 
 class ChatModel(Protocol):
+    @property
+    def reads_images(self) -> bool: ...
+
     async def complete(
         self,
         messages: list[LlmMessage],

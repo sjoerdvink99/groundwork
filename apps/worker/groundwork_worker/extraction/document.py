@@ -116,14 +116,6 @@ def block_at(blocks: list[Block], position: int) -> uuid.UUID | None:
     return None
 
 
-def table_of(segment: Segment, by_ordinal: dict[int, Block]) -> TableData | None:
-    for ordinal in segment.block_ids:
-        block = by_ordinal.get(ordinal)
-        if block and block.table:
-            return block.table
-    return None
-
-
 def block_of(segment: Segment, by_ordinal: dict[int, Block]) -> Block | None:
     for ordinal in segment.block_ids:
         block = by_ordinal.get(ordinal)

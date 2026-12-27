@@ -1,6 +1,7 @@
 import asyncio
 import json
 import stat
+from base64 import b64decode
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -271,3 +272,32 @@ def test_one_claude_model_serves_several_event_loops(claude: _FakeClaude) -> Non
 
 def test_an_endpoint_never_prints_its_key() -> None:
     assert "sk-secret" not in repr(LlmEndpoint(LlmProvider.OPENAI, "m", api_key="sk-secret"))
+
+
+_PICTURE = [LlmMessage("system", "Be brief."), LlmMessage("user", "What is this?", (b"png",))]
+
+
+async def test_claude_receives_an_image_before_the_question(claude: _FakeClaude) -> None:
+    model = claude.replies(_result(result="a curve"))
+
+    assert model.reads_images
+    assert await model.complete(_PICTURE) == "a curve"
+    assert "--input-format" in claude.read("args").splitlines()
+    picture, question = json.loads(claude.read("stdin"))["message"]["content"]
+    assert b64decode(picture["source"]["data"]) == b"png"
+    assert question == {"type": "text", "text": "What is this?"}
+
+
+async def test_openai_receives_an_image_before_the_question() -> None:
+    client = _FakeClient("a curve")
+    model = _openai_model(client, LlmProvider.OPENAI, "gpt-4o-mini")
+
+    assert model.reads_images
+    await model.complete(_PICTURE)
+    picture, question = client.guided[0]["messages"][1]["content"]
+    assert picture["image_url"]["url"].startswith("data:image/png;base64,")
+    assert question["text"] == "What is this?"
+
+
+def test_a_local_model_reads_no_images() -> None:
+    assert not _openai_model(_FakeClient(), LlmProvider.LOCAL, "llama3.1:8b").reads_images

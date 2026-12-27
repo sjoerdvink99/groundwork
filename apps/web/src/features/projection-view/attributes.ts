@@ -7,6 +7,7 @@ export type AttrId =
   | "semantic-x"
   | "semantic-y"
   | "subtype"
+  | "origin"
   | "validation"
   | "addressed"
   | "qualifier-strength"
@@ -96,6 +97,14 @@ const ATTRIBUTES: AttributeDef[] = [
     spaces: "all",
     value: (n) => subtypeKey(n),
     format: (k) => cap(k),
+  },
+  {
+    id: "origin",
+    label: "Origin",
+    kind: "categorical",
+    spaces: "all",
+    value: (n) => n.origin ?? null,
+    format: (k) => (k === "annotated" ? "Added by analyst" : "Extracted"),
   },
   {
     id: "validation",

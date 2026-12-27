@@ -5,6 +5,7 @@ import { componentIdsIn, runsOf } from "../marks";
 function marked(text: string, ...marks: [string, number, number][]): MarkedText {
   return {
     text,
+    source: [{ at: 0, offset: 0 }],
     marks: marks.map(([component_id, start, end]) => ({ component_id, start, end })),
   };
 }

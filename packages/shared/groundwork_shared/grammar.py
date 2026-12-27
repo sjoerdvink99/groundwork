@@ -128,6 +128,12 @@ def structural_target(kind: NodeKind) -> NodeKind | None:
     return next(iter(targets)) if len(targets) == 1 else None
 
 
+def annotation_target(kind: NodeKind) -> NodeKind | None:
+    if kind is NodeKind.CLAIM:
+        return None
+    return structural_target(kind) or NodeKind.CLAIM
+
+
 class Actor(StrEnum):
     ANALYST = "analyst"
     AGENT = "agent"

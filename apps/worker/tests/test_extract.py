@@ -1,4 +1,5 @@
 import pytest
+from groundwork_shared.components import claim_key
 from groundwork_shared.enums import (
     ClaimType,
     GroundsType,
@@ -7,7 +8,7 @@ from groundwork_shared.enums import (
     WarrantType,
 )
 from groundwork_worker.extraction.passages import apply_semantic_corrections, is_valid_argument
-from groundwork_worker.extraction.storage import backing_source, claim_key
+from groundwork_worker.extraction.storage import backing_source
 from groundwork_worker.extraction.warrants import word_overlap
 from groundwork_worker.prompts.schemas import (
     ArgumentOutput,

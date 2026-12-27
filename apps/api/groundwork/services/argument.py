@@ -3,6 +3,7 @@ import uuid
 from groundwork_shared.blocks import TableData
 from groundwork_shared.enums import (
     ClaimType,
+    ComponentOrigin,
     ExtractionMethod,
     GroundsType,
     QualifierStrength,
@@ -40,9 +41,10 @@ from groundwork.services.document import document_to_read
 def _claim_to_read(c: ClaimModel) -> ClaimRead:
     return ClaimRead(
         id=c.id,
+        origin=ComponentOrigin(c.origin),
         argument_id=c.argument_id,
         text=c.text,
-        claim_type=ClaimType(c.claim_type),
+        claim_type=ClaimType(c.claim_type) if c.claim_type else None,
         topic_cluster_id=c.topic_cluster_id,
         quote=c.quote,
         valid_from=c.valid_from,
@@ -53,9 +55,10 @@ def _claim_to_read(c: ClaimModel) -> ClaimRead:
 def _qualifier_to_read(q: QualifierModel) -> QualifierRead:
     return QualifierRead(
         id=q.id,
+        origin=ComponentOrigin(q.origin),
         argument_id=q.argument_id,
         text=q.text,
-        strength=QualifierStrength(q.strength),
+        strength=QualifierStrength(q.strength) if q.strength else None,
         quote=q.quote,
     )
 
@@ -64,9 +67,10 @@ def _grounds_to_read(g: GroundsModel) -> GroundsRead:
     table = TableData.model_validate(g.table_data) if g.table_data else None
     return GroundsRead(
         id=g.id,
+        origin=ComponentOrigin(g.origin),
         argument_id=g.argument_id,
         text=g.text,
-        grounds_type=GroundsType(g.grounds_type),
+        grounds_type=GroundsType(g.grounds_type) if g.grounds_type else None,
         is_grounded=g.is_grounded,
         quote=g.quote,
         table=table,
@@ -78,9 +82,10 @@ def _grounds_to_read(g: GroundsModel) -> GroundsRead:
 def _warrant_to_read(w: WarrantModel) -> WarrantRead:
     return WarrantRead(
         id=w.id,
+        origin=ComponentOrigin(w.origin),
         argument_id=w.argument_id,
         text=w.text,
-        warrant_type=WarrantType(w.warrant_type),
+        warrant_type=WarrantType(w.warrant_type) if w.warrant_type else None,
         reasoning_trace=w.reasoning_trace,
         extraction_method=ExtractionMethod(w.extraction_method),
         validation_status=ValidationStatus(w.validation_status),
@@ -95,6 +100,7 @@ def _warrant_to_read(w: WarrantModel) -> WarrantRead:
 def _backing_to_read(b: BackingModel) -> BackingRead:
     return BackingRead(
         id=b.id,
+        origin=ComponentOrigin(b.origin),
         argument_id=b.argument_id,
         warrant_id=b.warrant_id,
         text=b.text,
@@ -110,6 +116,7 @@ def _backing_to_read(b: BackingModel) -> BackingRead:
 def _rebuttal_to_read(r: RebuttalModel) -> RebuttalRead:
     return RebuttalRead(
         id=r.id,
+        origin=ComponentOrigin(r.origin),
         argument_id=r.argument_id,
         text=r.text,
         rebuttal_type=RebuttalType(r.rebuttal_type),
@@ -123,13 +130,14 @@ def _rebuttal_to_read(r: RebuttalModel) -> RebuttalRead:
 
 def _arg_to_read(a: ArgumentModel) -> ArgumentRead:
     segment = a.segment
+    start, end = a.span or (0, 0)
     return ArgumentRead(
         id=a.id,
         document_id=a.document_id,
         corpus_id=a.corpus_id,
-        source_span_start=segment.char_start if segment else 0,
-        source_span_end=segment.char_end if segment else 0,
-        source_span_text=segment.text if segment else "",
+        source_span_start=start,
+        source_span_end=end,
+        source_span_text=a.passage,
         section_path=list(segment.section_path) if segment else [],
         created_at=a.created_at,
     )
@@ -147,9 +155,9 @@ class ArgumentService:
         return ArgumentDetail(
             argument=_arg_to_read(arg),
             claim=_claim_to_read(arg.claims[0]) if arg.claims else None,
-            qualifier=_qualifier_to_read(arg.qualifiers[0]) if arg.qualifiers else None,
+            qualifiers=[_qualifier_to_read(q) for q in arg.qualifiers],
             grounds=[_grounds_to_read(g) for g in arg.grounds],
-            warrant=_warrant_to_read(arg.warrants[0]) if arg.warrants else None,
+            warrants=[_warrant_to_read(w) for w in arg.warrants],
             backings=[_backing_to_read(b) for b in arg.backings],
             rebuttals=[_rebuttal_to_read(r) for r in arg.rebuttals],
             document=document_to_read(arg.document) if arg.document else None,

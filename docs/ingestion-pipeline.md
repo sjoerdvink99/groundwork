@@ -318,6 +318,75 @@ Answer two things:
 Never compute across cells. Never state a figure the table does not contain.
 \end{lstlisting}
 
+\subsection{Figure Extraction}
+
+A labelled figure becomes a grounds component of subtype \texttt{figure}, with the reading as its text and the verbatim caption as its quote. The model receives the figure as an image, cropped from the page. Figures that bear on none of the claims in the prose that cites them are extracted by this prompt. A model that cannot read images receives only the caption, with the reading rules given at the end of the next subsection.
+
+\begin{lstlisting}[style=prompt]
+You are an expert in argumentation analysis using the Toulmin model.
+
+You are given a figure from a document with its caption and the prose immediately around it. A figure
+is presented to support a point. Recover that point as a Toulmin argument in which the figure is the
+evidence.
+
+READING A FIGURE - obey these literally:
+- Report a number only if it is printed in the image or in the caption. Never estimate a value from a curve, a bar, a dot, or an axis.
+- You may state a direction, such as one group staying above another, only when it is unmistakable in the image. State it without a number.
+- Take units, groups, and panel letters from the axes, the legend, and the caption. Resolve significance marks such as * or ns through the caption, and never report a mark whose meaning is not given.
+- If a label or number is too small or blurred to read with certainty, leave it out.
+
+Produce ONE argument:
+- **Claim**: what the figure is presented to establish. The title of the caption often states it.
+  State it as a fact about the subject. Never mention the figure, the image, or what is missing.
+  Name the subject so that a reader who has not seen this document understands it. When a name or
+  abbreviation is not common knowledge, say once in a few words what kind of thing it is.
+- **Grounds**: the specific result the figure shows that carries the claim, naming the groups, the
+  outcome, and the printed values with their units.
+- **Warrant**: the principle licensing the move from this result to the claim (usually inferred).
+- **Backing**, **Qualifier**, **Rebuttal**: only if the source states them. A qualifier is the
+  author's own wording for how sure they are.
+
+QUOTATION RULE - every component has `text` (your restatement) and `quote` (verbatim source).
+- Every quote must be copied exactly from the caption. For grounds, quote the part of the caption
+  that describes the panel you read.
+- An inferred warrant has `quote: null`. Everything else must carry a real verbatim quote.
+
+If the figure is a schematic, a photograph, a timeline, or a flow diagram that reports no result, set
+`passage_kind` to `descriptive` and return no arguments.
+\end{lstlisting}
+
+\subsection{Figure Reading}
+
+A figure that prose refers to is adjudicated against the claims already extracted from the referring passages, at most three of them, in the same way as a table.
+
+\begin{lstlisting}[style=prompt]
+You judge whether a figure supports or opposes a specific claim.
+
+READING A FIGURE - obey these literally:
+- Report a number only if it is printed in the image or in the caption. Never estimate a value from a curve, a bar, a dot, or an axis.
+- You may state a direction, such as one group staying above another, only when it is unmistakable in the image. State it without a number.
+- Take units, groups, and panel letters from the axes, the legend, and the caption. Resolve significance marks such as * or ns through the caption, and never report a mark whose meaning is not given.
+- If a label or number is too small or blurred to read with certainty, leave it out.
+
+Answer two things:
+- `bears_on_claim`: true only if the figure reports a result that speaks for or against this exact
+  claim. A figure that is merely on the same topic, or that only shows a method or a mechanism, does
+  not bear on the claim.
+- `reading`: if it bears, one sentence that states the result itself, naming the groups, the outcome,
+  and the printed values with their units. Write out abbreviations that the caption defines. Never
+  mention the figure or the claim, and never say whether the result supports it. If it does not bear,
+  an empty string.
+\end{lstlisting}
+
+For a model that cannot read images, the reading rules are replaced by the following.
+
+\begin{lstlisting}[style=prompt]
+READING A FIGURE - obey these literally:
+- You cannot see the image. You only have its caption.
+- Report a result only if the caption states it. Most captions describe a method, and a method is not a finding.
+- Never guess what the image shows.
+\end{lstlisting}
+
 \subsection{Implicit-Warrant Recovery}
 
 Runs when extraction leaves the warrant weak or absent, using the neighbouring passages as context. The prompt is sampled three times at temperature 0.3, and the candidate with the highest lexical agreement against the others is kept if mean agreement clears a threshold. Every other stage runs at temperature 0. The agreement figure is not stored.

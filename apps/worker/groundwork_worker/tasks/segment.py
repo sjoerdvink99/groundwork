@@ -2,13 +2,14 @@ import asyncio
 import uuid
 
 from groundwork_shared.blocks import ParsedBlock
-from groundwork_shared.enums import BlockKind, PipelineStage, SegmentKind
+from groundwork_shared.enums import PipelineStage, SegmentKind
 from groundwork_shared.models import DocumentBlockModel, DocumentModel, SegmentModel
 from sqlalchemy import delete, select
 
 from groundwork_worker._db import get_session
 from groundwork_worker._qdrant import delete_document_components
 from groundwork_worker.app import celery_app
+from groundwork_worker.extraction.annotations import keep_annotated_arguments
 from groundwork_worker.metrics import RunMetrics
 from groundwork_worker.nlp.segmenter import Segment, segment_blocks
 from groundwork_worker.progress import RedisReporter, mark_stage
@@ -38,25 +39,12 @@ async def _segment_and_mark(run_id: str, document_id: str) -> int:
 
 async def load_blocks(document_id: str) -> list[ParsedBlock]:
     async with get_session() as session:
-        result = await session.execute(
+        result = await session.scalars(
             select(DocumentBlockModel)
             .where(DocumentBlockModel.document_id == uuid.UUID(document_id))
             .order_by(DocumentBlockModel.ordinal)
         )
-        return [
-            ParsedBlock(
-                ordinal=row.ordinal,
-                kind=BlockKind(row.kind),
-                text=row.text,
-                section_path=row.section_path,
-                page_no=row.page_no,
-                char_start=row.char_start,
-                char_end=row.char_end,
-                self_ref=row.self_ref,
-                table=row.table_data,
-            )
-            for row in result.scalars().all()
-        ]
+        return [row.parsed for row in result.all()]
 
 
 async def segment_stored_document(
@@ -79,8 +67,9 @@ async def segment_stored_document(
 
 async def _store(document_id: str, segments: list[Segment]) -> None:
     document_uuid = uuid.UUID(document_id)
-    await delete_document_components(document_id)
     async with get_session() as session:
+        kept = await keep_annotated_arguments(session, document_uuid)
+        await delete_document_components(document_id, kept)
         await session.execute(delete(SegmentModel).where(SegmentModel.document_id == document_uuid))
         session.add_all(
             [

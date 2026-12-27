@@ -59,7 +59,7 @@ async def run_document_stages(
         await ground_document(argument_ids, corpus_id=corpus_id, reporter=progress, metrics=counter)
 
     progress.start("embed", 1)
-    await embed_document(argument_ids, corpus_id, run_id)
+    await embed_document(argument_ids, run_id)
     progress.finish(f"{len(argument_ids)} arguments")
 
     await counter.flush()

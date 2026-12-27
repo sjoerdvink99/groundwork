@@ -75,7 +75,7 @@ class ToulminExtractionOutput(BaseModel):
     temporal_scope: TemporalScopeOutput | None = None
 
 
-class TableReadingOutput(BaseModel):
+class ExhibitReadingOutput(BaseModel):
     bears_on_claim: bool
     reading: str
 

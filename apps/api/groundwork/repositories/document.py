@@ -1,10 +1,11 @@
 import uuid
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from groundwork.repositories.models import (
     ArgumentModel,
+    ClaimModel,
     DocumentBlockModel,
     DocumentModel,
     SegmentModel,
@@ -72,20 +73,23 @@ class DocumentRepository:
     ) -> dict[uuid.UUID, list[tuple[uuid.UUID, int, int]]]:
         if not document_ids:
             return {}
+        start = func.coalesce(SegmentModel.char_start, ClaimModel.quote_start)
+        end = func.coalesce(SegmentModel.char_end, ClaimModel.quote_end)
         result = await self._session.execute(
             select(
                 ArgumentModel.document_id,
                 ArgumentModel.id,
-                SegmentModel.char_start,
-                SegmentModel.char_end,
+                start,
+                end,
             )
-            .join(SegmentModel, ArgumentModel.segment_id == SegmentModel.id)
-            .where(ArgumentModel.document_id.in_(document_ids))
-            .order_by(SegmentModel.char_start)
+            .outerjoin(SegmentModel, ArgumentModel.segment_id == SegmentModel.id)
+            .outerjoin(ClaimModel, ClaimModel.argument_id == ArgumentModel.id)
+            .where(ArgumentModel.document_id.in_(document_ids), start.is_not(None))
+            .order_by(start, ArgumentModel.id)
         )
         spans: dict[uuid.UUID, list[tuple[uuid.UUID, int, int]]] = {}
-        for document_id, argument_id, start, end in result.all():
-            spans.setdefault(document_id, []).append((argument_id, start, end))
+        for document_id, argument_id, first, last in result.all():
+            spans.setdefault(document_id, []).append((argument_id, first, last))
         return spans
 
     async def delete(self, document_id: uuid.UUID) -> None:

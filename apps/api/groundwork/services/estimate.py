@@ -40,6 +40,11 @@ TABLE_SEGMENT_SHARE = 0.08
 TABLE_INPUT_TOKENS = 1200
 TABLE_OUTPUT_TOKENS = 400
 
+FIGURE_SEGMENT_SHARE = 0.06
+FIGURE_READINGS = 3
+FIGURE_INPUT_TOKENS = 2200
+FIGURE_OUTPUT_TOKENS = 200
+
 COREFER_PAIR_SHARE = 0.04
 COREFER_MAX_PAIRS = 400
 COREFER_INPUT_TOKENS = 200
@@ -69,6 +74,7 @@ class Workload:
 
 def _workload(segments: int, yield_rate: float) -> Workload:
     tables = round(segments * TABLE_SEGMENT_SHARE)
+    figure_readings = round(segments * FIGURE_SEGMENT_SHARE) * FIGURE_READINGS
     arguments = round(segments * yield_rate) + tables
     grounds = round(arguments * GROUNDS_PER_ARGUMENT)
     enhance_calls = round(arguments * ENHANCE_SHARE * ENHANCE_SAMPLES)
@@ -83,6 +89,7 @@ def _workload(segments: int, yield_rate: float) -> Workload:
     calls = (
         segments
         + tables
+        + figure_readings
         + enhance_calls
         + verify_calls
         + grounds
@@ -95,6 +102,7 @@ def _workload(segments: int, yield_rate: float) -> Workload:
     input_tokens = (
         segments * (EXTRACT_PROMPT_TOKENS + AVG_SEGMENT_TOKENS)
         + tables * TABLE_INPUT_TOKENS
+        + figure_readings * FIGURE_INPUT_TOKENS
         + corefer_pairs * COREFER_INPUT_TOKENS
         + enhance_calls * EXTRACT_PROMPT_TOKENS
         + verify_calls * VERIFY_INPUT_TOKENS
@@ -107,6 +115,7 @@ def _workload(segments: int, yield_rate: float) -> Workload:
     output_tokens = (
         segments * EXTRACT_OUTPUT_TOKENS
         + tables * TABLE_OUTPUT_TOKENS
+        + figure_readings * FIGURE_OUTPUT_TOKENS
         + corefer_pairs * COREFER_OUTPUT_TOKENS
         + enhance_calls * EXTRACT_OUTPUT_TOKENS
         + verify_calls * VERIFY_OUTPUT_TOKENS

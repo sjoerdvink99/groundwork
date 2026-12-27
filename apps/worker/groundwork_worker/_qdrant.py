@@ -7,6 +7,7 @@ from qdrant_client.models import (
     FieldCondition,
     Filter,
     FilterSelector,
+    MatchAny,
     MatchValue,
     PayloadSchemaType,
     Record,
@@ -52,14 +53,19 @@ async def scroll_components(corpus_id: str, component_type: str) -> list[Record]
             return points
 
 
-async def delete_document_components(document_id: str) -> None:
+async def delete_document_components(document_id: str, kept_argument_ids: list[str]) -> None:
     client = get_qdrant_client()
     if not await client.collection_exists(COMPONENTS_COLLECTION):
         return
     by_document = FieldCondition(key="document_id", match=MatchValue(value=document_id))
+    by_kept_argument = FieldCondition(key="argument_id", match=MatchAny(any=kept_argument_ids))
     await client.delete(
         collection_name=COMPONENTS_COLLECTION,
-        points_selector=FilterSelector(filter=Filter(must=[by_document])),
+        points_selector=FilterSelector(
+            filter=Filter(
+                must=[by_document], must_not=[by_kept_argument] if kept_argument_ids else []
+            )
+        ),
     )
 
 

@@ -32,6 +32,7 @@ class GroundsType(StrEnum):
     THEORETICAL = "theoretical"
     ANECDOTAL = "anecdotal"
     TABULAR = "tabular"
+    FIGURE = "figure"
 
 
 class BlockKind(StrEnum):
@@ -58,6 +59,7 @@ class PassageKind(StrEnum):
 class SegmentKind(StrEnum):
     PROSE = "prose"
     TABLE = "table"
+    FIGURE = "figure"
 
 
 class RebuttalType(StrEnum):
@@ -84,6 +86,11 @@ class ValidationStatus(StrEnum):
     CONFIRMED = "confirmed"
     MODIFIED = "modified"
     REJECTED = "rejected"
+
+
+class ComponentOrigin(StrEnum):
+    EXTRACTED = "extracted"
+    ANNOTATED = "annotated"
 
 
 class ExtractionMethod(StrEnum):

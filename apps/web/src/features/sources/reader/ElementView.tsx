@@ -2,6 +2,7 @@ import { figureUrl } from "@/features/corpus/api";
 import type { FigureElement, HeadingElement, ListElement, ReaderElement } from "@/lib/types";
 import { useReader } from "./context";
 import { MarkedContent } from "./MarkedContent";
+import { Readings } from "./Readings";
 import { TableView } from "./TableView";
 
 const HEADINGS = [
@@ -43,22 +44,26 @@ function Figure({ element }: { element: FigureElement }) {
   return (
     <figure>
       {element.aspect_ratio !== null && (
-        <a
-          href={figureUrl(documentId, element.ordinal)}
-          target="_blank"
-          rel="noreferrer"
-          title="Open the figure at full size"
-          className="mb-2.5 block cursor-zoom-in"
-        >
-          <img
-            src={figureUrl(documentId, element.ordinal)}
-            alt={element.caption.text || "Figure without a caption"}
-            loading="lazy"
-            style={{ aspectRatio: element.aspect_ratio }}
-            className="max-h-[60vh] w-full rounded-lg border bg-white object-contain p-2"
-          />
-        </a>
+        <div className="mb-2.5 overflow-hidden rounded-lg border">
+          <a
+            href={figureUrl(documentId, element.ordinal)}
+            target="_blank"
+            rel="noreferrer"
+            title="Open the figure at full size"
+            className="block cursor-zoom-in"
+          >
+            <img
+              src={figureUrl(documentId, element.ordinal)}
+              alt={element.caption.text || "Figure without a caption"}
+              loading="lazy"
+              style={{ aspectRatio: element.aspect_ratio }}
+              className="max-h-[60vh] w-full bg-white object-contain p-2"
+            />
+          </a>
+          <Readings componentIds={element.component_ids} />
+        </div>
       )}
+      {element.aspect_ratio === null && <Readings componentIds={element.component_ids} />}
       <figcaption className="text-[12px] leading-relaxed text-muted-foreground">
         <MarkedContent content={element.caption} />
       </figcaption>

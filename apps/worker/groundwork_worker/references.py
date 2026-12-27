@@ -4,17 +4,22 @@ from typing import Protocol
 
 from groundwork_shared.enums import SegmentKind
 
-_LABELLED_REFERENCE = re.compile(
-    r"\b(table|figure|fig\.|exhibit|chart)\s*([0-9]+(?:[.-][0-9]+)?)", re.IGNORECASE
+_NUMBER = r"[A-Z]?[0-9]+(?:[.-][0-9]+)?"
+_LABEL = (
+    r"(?:(extended data|supplementa(?:ry|l))\s+)?"
+    r"\b(tables?|figures?|figs?\.?|exhibits?|charts?)\s*"
 )
+_LABELLED_REFERENCE = re.compile(
+    rf"{_LABEL}({_NUMBER}(?:[a-z]\b)?(?:\s*(?:,|and|&)\s*{_NUMBER}(?:[a-z]\b)?(?!\s*%))*)",
+    re.IGNORECASE,
+)
+_EACH_NUMBER = re.compile(_NUMBER, re.IGNORECASE)
 _DEICTIC_REFERENCE = re.compile(
     r"\b(?:the|this|following|preceding)\s+(table|figure|exhibit|chart)\b"
     r"|\b(table|figure|exhibit|chart)\s+(?:above|below)\b",
     re.IGNORECASE,
 )
-_CAPTION_NUMBER = re.compile(
-    r"^\s*(table|figure|fig\.|exhibit|chart)\s*([0-9]+(?:[.-][0-9]+)?)", re.IGNORECASE
-)
+_CAPTION_NUMBER = re.compile(rf"^\s*{_LABEL}({_NUMBER})", re.IGNORECASE)
 
 _DEICTIC_DISTANCE = 2
 
@@ -27,15 +32,21 @@ class SegmentLike(Protocol):
 
 def caption_number(caption: str) -> str | None:
     match = _CAPTION_NUMBER.match(caption or "")
-    if not match:
-        return None
-    return f"{match.group(1).lower().rstrip('.')}:{match.group(2)}"
+    return _key(*match.groups()) if match else None
 
 
 def referenced_numbers(text: str) -> set[str]:
     return {
-        f"{kind.lower().rstrip('.')}:{number}" for kind, number in _LABELLED_REFERENCE.findall(text)
+        _key(series, kind, number)
+        for series, kind, numbers in _LABELLED_REFERENCE.findall(text)
+        for number in _EACH_NUMBER.findall(numbers)
     }
+
+
+def _key(series: str | None, kind: str, number: str) -> str:
+    name = kind.lower().rstrip(".").rstrip("s")
+    name = "figure" if name == "fig" else name
+    return " ".join(part for part in ((series or "").lower(), f"{name}:{number.lower()}") if part)
 
 
 def has_deictic_reference(text: str) -> bool:

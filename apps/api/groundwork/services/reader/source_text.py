@@ -6,7 +6,7 @@ from uuid import UUID
 
 from groundwork_shared.folding import fold
 
-from groundwork.domain.reader import Mark, MarkedText
+from groundwork.domain.reader import Mark, MarkedText, SourceRun
 
 _WINDOW = 16
 _STRIDE = 8
@@ -20,6 +20,7 @@ class Quote:
     component_id: UUID
     start: int
     end: int
+    reads_figure: bool = False
 
 
 @dataclass(frozen=True)
@@ -57,7 +58,14 @@ class SourceText:
             for start, end in [self._project(quote)]
             if start < end
         ]
-        return MarkedText(text=self.text, marks=marks)
+        return MarkedText(text=self.text, source=self._runs(), marks=marks)
+
+    def _runs(self) -> list[SourceRun]:
+        return [
+            SourceRun(at=index, offset=origin)
+            for index, origin in enumerate(self.origins)
+            if index == 0 or origin != self.origins[index - 1] + 1
+        ]
 
     def _project(self, quote: Quote) -> tuple[int, int]:
         start = bisect_left(self.origins, quote.start)
@@ -71,15 +79,17 @@ class SourceText:
 
 def join_marked(parts: Sequence[MarkedText]) -> MarkedText:
     text = ""
+    source: list[SourceRun] = []
     marks: list[Mark] = []
     for part in parts:
         shift = len(text) + 1 if text else 0
         text = f"{text} {part.text}" if text else part.text
+        source.extend(run.model_copy(update={"at": run.at + shift}) for run in part.source)
         marks.extend(
             mark.model_copy(update={"start": mark.start + shift, "end": mark.end + shift})
             for mark in part.marks
         )
-    return MarkedText(text=text, marks=marks)
+    return MarkedText(text=text, source=source, marks=marks)
 
 
 def letters_of(text: str) -> Letters:
@@ -115,7 +125,7 @@ def clean(raw: str, offset: int, printed: Letters | None = None) -> SourceText:
             continue
         if (pending_space or index in inserted) and text:
             text.append(" ")
-            origins.append(offset + index)
+            origins.append(offset + index - (1 if pending_space else 0))
         pending_space = False
         text.append(char)
         origins.append(offset + index)

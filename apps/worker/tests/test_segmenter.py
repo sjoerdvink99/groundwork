@@ -145,3 +145,21 @@ def test_discourse_marker_detection_is_prefix_anchored():
     assert starts_with_discourse_marker("However, the data disagree.")
     assert starts_with_discourse_marker("Because coverage rose, incidence fell.")
     assert not starts_with_discourse_marker("The study however was small.")
+
+
+def test_a_labelled_figure_becomes_its_own_segment_quoting_its_caption():
+    blocks, text = build(
+        (BlockKind.TEXT, sentence("alpha", 60), ["Results"]),
+        (BlockKind.CAPTION, "Fig. 2 | Survival by treatment group.", ["Results"]),
+        (BlockKind.TEXT, sentence("beta", 60), ["Results"]),
+    )
+    segments = segment_blocks(blocks).segments
+
+    assert [s.kind for s in segments] == [SegmentKind.PROSE, SegmentKind.FIGURE, SegmentKind.PROSE]
+    figure = segments[1]
+    assert text[figure.char_start : figure.char_end] == "Fig. 2 | Survival by treatment group."
+
+
+def test_a_picture_without_a_label_is_not_evidence():
+    blocks, _ = build((BlockKind.PICTURE, "", ["Results"]))
+    assert segment_blocks(blocks).segments == []
